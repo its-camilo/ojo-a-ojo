@@ -1,71 +1,51 @@
 import * as THREE from 'three';
 import { createGazeButton } from '../rendering/gazeButton.js';
 
-/** Z heredado; los botones usan {@link UI_FRONT_Z} para quedar delante del estímulo. */
+/** Z legado (estímulo); botones en {@link UI_FRONT_Z}. */
 export const UI_RING_Z = -2.08;
 
-/** Plano de UI delante del estímulo (~-2.35) pero sin dominar todo el FOV (no -1.7). */
+/** Plano UI delante de la geometría del escenario. */
 export const UI_FRONT_Z = -2.02;
 
 /** Hueco mínimo entre bordes internos de botones adyacentes (unidades mundo). */
-export const ANSWER_BUTTON_GAP = 0.16;
+export const ANSWER_BUTTON_GAP = 0.08;
 
+const COS30 = Math.cos(Math.PI / 6);
+const SIN30 = Math.sin(Math.PI / 6);
+
+/**
+ * Radios anillo (v1 del PR × 1,1): hollow 0.66→0.73, balance 0.54→0.59, etc.
+ */
 const PRESETS = {
-  /**
-   * Par bajo la cara (no atraviesa el busto a y=0).
-   */
-  hollow: {
-    uiZ: UI_FRONT_Z,
-    width: 0.84,
-    height: 0.28,
-    pairY: -0.5,
-  },
-  balance: {
-    uiZ: UI_FRONT_Z,
-    width: 0.64,
-    height: 0.22,
-    bottomY: -0.78,
-    topY: 0.84,
-  },
-  rds: {
-    uiZ: UI_FRONT_Z,
-    width: 0.64,
-    height: 0.22,
-    bottomY: -0.74,
-    topY: 0.82,
-  },
-  ames: {
-    uiZ: UI_FRONT_Z,
-    width: 0.64,
-    height: 0.22,
-    bottomY: -0.78,
-    topY: 0.78,
-  },
+  hollow: { R: 0.73, uiZ: UI_FRONT_Z, width: 0.98, height: 0.36 },
+  balance: { R: 0.59, uiZ: UI_FRONT_Z, width: 0.94, height: 0.36 },
+  rds: { R: 0.57, uiZ: UI_FRONT_Z, width: 0.9, height: 0.36 },
+  ames: { R: 0.53, uiZ: UI_FRONT_Z, width: 0.82, height: 0.34 },
 };
 
-function halfSpanForGap(width) {
-  return (width + ANSWER_BUTTON_GAP) / 2;
-}
-
-function hollowPairPositions(preset) {
-  const half = halfSpanForGap(preset.width);
-  const y = preset.pairY;
-  const z = preset.uiZ;
-  return [new THREE.Vector3(-half, y, z), new THREE.Vector3(half, y, z)];
-}
-
-function tripletPositions(preset) {
-  const half = halfSpanForGap(preset.width);
-  const z = preset.uiZ;
+function circularTripletPositions(R, z) {
   return [
-    new THREE.Vector3(-half, preset.bottomY, z),
-    new THREE.Vector3(half, preset.bottomY, z),
-    new THREE.Vector3(0, preset.topY, z),
+    new THREE.Vector3(-R * COS30, -R * SIN30, z),
+    new THREE.Vector3(R * COS30, -R * SIN30, z),
+    new THREE.Vector3(0, R, z),
   ];
 }
 
+/** Dos botones diametrales en y = 0. */
+function circularPairPositions(R, z) {
+  return [new THREE.Vector3(-R, 0, z), new THREE.Vector3(R, 0, z)];
+}
+
+function lowestAnswerEdge(preset, presetName) {
+  const { R, height, uiZ } = preset;
+  if (presetName === 'hollow') {
+    return { y: -height / 2, z: uiZ };
+  }
+  return { y: -R * SIN30 - height / 2, z: uiZ };
+}
+
 /**
- * Posición del botón Reiniciar: debajo del anillo de respuestas, mismo plano frontal.
+ * Posición del botón Reiniciar: debajo del anillo de respuestas.
  * @param {keyof typeof PRESETS} presetName
  */
 export function getResetPosition(presetName) {
@@ -73,54 +53,48 @@ export function getResetPosition(presetName) {
   if (!preset) {
     return new THREE.Vector3(0, -0.95, UI_FRONT_Z);
   }
-  const resetH = 0.36;
+  const resetH = RESET_BUTTON_SIZE.height;
   const gap = 0.12;
-  const lowestCenter =
-    preset.pairY !== undefined ? preset.pairY : preset.bottomY;
-  const lowestEdge = lowestCenter - preset.height / 2;
-  const y = lowestEdge - gap - resetH / 2;
-  return new THREE.Vector3(0, y, preset.uiZ + 0.02);
+  const { y, z } = lowestAnswerEdge(preset, presetName);
+  const resetY = y - gap - resetH / 2;
+  return new THREE.Vector3(0, resetY, z + 0.02);
 }
 
 export const RESET_BUTTON_SIZE = { width: 1.05, height: 0.36 };
 
+function maxPairWidth(R) {
+  return 2 * R - ANSWER_BUTTON_GAP;
+}
+
+function maxTripletWidth(R) {
+  return R * Math.sqrt(3) - ANSWER_BUTTON_GAP;
+}
+
 /**
- * Distribuye botones alrededor del estímulo dejando libre la zona central.
- * @param {Array<{ label: string, onSelect: () => void, options?: object }>} specs
- * @param {{ preset?: keyof typeof PRESETS, R?: number, ringZ?: number, width?: number, height?: number }} [layout]
+ * Botones en anillo alrededor del centro (layout v1, radio × 1,1).
  */
 export function createButtonRow(specs, layout = {}) {
   const presetKey = layout.preset;
   const preset = presetKey ? PRESETS[presetKey] ?? {} : {};
-  const width = layout.width ?? preset.width ?? 0.82;
-  const height = layout.height ?? preset.height ?? 0.26;
-  const uiPreset = { ...preset, width, height };
+  const R = layout.R ?? preset.R ?? 0.59;
+  const z = layout.uiZ ?? preset.uiZ ?? UI_FRONT_Z;
+  let width = layout.width ?? preset.width ?? 0.94;
+  const height = layout.height ?? preset.height ?? 0.36;
 
   const n = specs.length;
-  let positions;
-
-  if (n === 2 && presetKey === 'hollow') {
-    positions = hollowPairPositions(uiPreset);
-  } else if (n === 2) {
-    const half = halfSpanForGap(width);
-    const y = layout.pairY ?? preset.pairY ?? 0;
-    const z = layout.uiZ ?? preset.uiZ ?? UI_FRONT_Z;
-    positions = [new THREE.Vector3(-half, y, z), new THREE.Vector3(half, y, z)];
-  } else if (n === 3 && preset.bottomY != null) {
-    positions = tripletPositions(uiPreset);
+  if (n === 2) {
+    width = Math.min(width, maxPairWidth(R));
   } else if (n === 3) {
-    const R = layout.R ?? preset.R ?? 0.58;
-    const z = layout.uiZ ?? preset.uiZ ?? UI_FRONT_Z;
-    const half = halfSpanForGap(width);
-    positions = [
-      new THREE.Vector3(-half, -R * 0.85, z),
-      new THREE.Vector3(half, -R * 0.85, z),
-      new THREE.Vector3(0, R, z),
-    ];
+    width = Math.min(width, maxTripletWidth(R));
+  }
+
+  let positions;
+  if (n === 2) {
+    positions = circularPairPositions(R, z);
+  } else if (n === 3) {
+    positions = circularTripletPositions(R, z);
   } else {
     positions = [];
-    const R = layout.R ?? 0.58;
-    const z = layout.uiZ ?? UI_FRONT_Z;
     const step = (Math.PI * 2) / n;
     for (let i = 0; i < n; i++) {
       const theta = Math.PI / 2 + i * step;

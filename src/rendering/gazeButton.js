@@ -52,11 +52,11 @@ function drawLabelTexture(label, renderer = null, variant = 'default') {
         ? 132
         : 152
       : primary.length > 22
-        ? 128
+        ? 136
         : primary.length > 16
-          ? 142
-          : 158;
-  let subSize = secondary ? (variant === 'reset' ? 96 : 92) : 0;
+          ? 152
+          : 168;
+  let subSize = secondary ? (variant === 'reset' ? 96 : 108) : 0;
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -69,7 +69,7 @@ function drawLabelTexture(label, renderer = null, variant = 'default') {
 
   if (secondary) {
     ctx.font = `600 ${subSize}px "DM Sans", system-ui, sans-serif`;
-    while (subSize > 64 && ctx.measureText(secondary).width > maxW) {
+    while (subSize > 78 && ctx.measureText(secondary).width > maxW) {
       subSize -= 2;
       ctx.font = `600 ${subSize}px "DM Sans", system-ui, sans-serif`;
     }
