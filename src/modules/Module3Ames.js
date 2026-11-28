@@ -5,6 +5,7 @@ import { enableSharedStereoLayers } from '../rendering/stereoLayers.js';
 import { buildCollineatedRoom, syncRoomWorldUniforms } from './amesBuild.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
 import { recordModuleResult } from '../domain/sessionState.js';
+import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module3Ames {
   constructor(stereo, monoRound, onComplete) {
@@ -24,12 +25,23 @@ export class Module3Ames {
     this._buildPromptButtons();
     enableSharedStereoLayers(this.ui);
     this.group.add(this.ui);
+    this._resetBtn = createModuleResetControl(this.group, {
+      moduleId: 'ames',
+      onReset: () => this._resetModule(),
+    });
 
     this.stereo.setMono(this.phase === 'mono');
   }
 
   _roundTag() {
     return this.phase === 'mono' ? '1/2 Un ojo' : '2/2 Dos ojos';
+  }
+
+  _resetModule() {
+    this.phase = 'mono';
+    this.monoAnswer = null;
+    this.stereo.setMono(true);
+    this._buildPromptButtons();
   }
 
   _buildPromptButtons() {
@@ -106,7 +118,7 @@ export class Module3Ames {
   }
 
   getInteractables() {
-    return this.ui.children;
+    return moduleInteractables(this.ui, this._resetBtn);
   }
 
   onGazeSelect(mesh) {

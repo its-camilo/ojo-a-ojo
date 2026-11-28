@@ -9,12 +9,12 @@ const SIN30 = Math.sin(Math.PI / 6);
 
 const PRESETS = {
   /** Dos botones a 180°: (-R, 0) y (+R, 0). */
-  hollow: { R: 0.92, ringZ: UI_RING_Z, width: 1.06, height: 0.34 },
+  hollow: { R: 0.66, ringZ: UI_RING_Z, width: 0.98, height: 0.32 },
   /** Triplete circular 120° (estímulo central). */
-  balance: { R: 0.74, ringZ: UI_RING_Z, width: 1.06, height: 0.34 },
-  rds: { R: 0.72, ringZ: UI_RING_Z, width: 1.06, height: 0.34 },
+  balance: { R: 0.54, ringZ: UI_RING_Z, width: 0.98, height: 0.32 },
+  rds: { R: 0.52, ringZ: UI_RING_Z, width: 0.96, height: 0.31 },
   /** Radio algo menor + botones compactos para no tapar figuras. */
-  ames: { R: 0.66, ringZ: -2.05, width: 0.93, height: 0.31 },
+  ames: { R: 0.48, ringZ: -2.05, width: 0.86, height: 0.29 },
 };
 
 /**

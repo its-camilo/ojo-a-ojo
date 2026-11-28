@@ -5,6 +5,7 @@ import { injectColorOps, prepareGlslForThree } from '../rendering/shaderBuild.js
 import { Staircase1up1down } from '../domain/psychophysics.js';
 import { LAYER_LEFT, LAYER_RIGHT } from '../rendering/StereoRenderer.js';
 import { createButtonRow } from './uiLayout.js';
+import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
 
@@ -185,6 +186,17 @@ export class Module1Balance {
       },
     ], { preset: 'balance' }).forEach((b) => this.ui.add(b));
     this.group.add(this.ui);
+    this._resetBtn = createModuleResetControl(this.group, {
+      moduleId: 'balance',
+      onReset: () => this._resetModule(),
+    });
+  }
+
+  _resetModule() {
+    this.staircase = new Staircase1up1down({ start: 0.5, step: 0.05 });
+    this.leftContrast = 0.5;
+    this.rightContrast = 0.5;
+    this._syncContrasts();
   }
 
   _trial(reportRight) {
@@ -232,7 +244,7 @@ export class Module1Balance {
   }
 
   getInteractables() {
-    return this.ui.children;
+    return moduleInteractables(this.ui, this._resetBtn);
   }
 
   onGazeSelect(mesh) {

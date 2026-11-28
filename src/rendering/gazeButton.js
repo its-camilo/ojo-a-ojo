@@ -15,7 +15,13 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawLabelTexture(label, renderer = null) {
+const VARIANT_STYLES = {
+  default: { fill: '#1b2d47', stroke: '#68b5eb', title: '#ffffff', sub: '#e2f0ff' },
+  reset: { fill: '#242830', stroke: '#d4a054', title: '#f5e6c8', sub: '#c8b8a0' },
+};
+
+function drawLabelTexture(label, renderer = null, variant = 'default') {
+  const palette = VARIANT_STYLES[variant] ?? VARIANT_STYLES.default;
   const canvas = document.createElement('canvas');
   canvas.width = CANVAS_W;
   canvas.height = CANVAS_H;
@@ -23,12 +29,12 @@ function drawLabelTexture(label, renderer = null) {
 
   const pad = 36;
   const rx = 28;
-  ctx.fillStyle = '#1b2d47';
+  ctx.fillStyle = palette.fill;
   roundRect(ctx, pad / 2, pad / 2, CANVAS_W - pad, CANVAS_H - pad, rx);
   ctx.fill();
 
-  ctx.strokeStyle = '#68b5eb';
-  ctx.lineWidth = 10;
+  ctx.strokeStyle = palette.stroke;
+  ctx.lineWidth = variant === 'reset' ? 8 : 10;
   roundRect(ctx, pad / 2, pad / 2, CANVAS_W - pad, CANVAS_H - pad, rx);
   ctx.stroke();
 
@@ -66,12 +72,12 @@ function drawLabelTexture(label, renderer = null) {
   const titleY = secondary ? cy - blockH / 2 + titleSize / 2 : cy;
 
   ctx.font = `700 ${titleSize}px "DM Sans", system-ui, sans-serif`;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = palette.title;
   ctx.fillText(primary, CANVAS_W / 2, titleY);
 
   if (secondary) {
     ctx.font = `600 ${subSize}px "DM Sans", system-ui, sans-serif`;
-    ctx.fillStyle = '#e2f0ff';
+    ctx.fillStyle = palette.sub;
     ctx.fillText(secondary, CANVAS_W / 2, titleY + titleSize / 2 + lineGap + subSize / 2);
   }
 
@@ -88,7 +94,8 @@ function drawLabelTexture(label, renderer = null) {
 export function createGazeButton(label, position, onSelect, options = {}) {
   const width = options.width ?? 1.16;
   const height = options.height ?? 0.39;
-  const tex = drawLabelTexture(label, options.renderer ?? null);
+  const variant = options.variant ?? 'default';
+  const tex = drawLabelTexture(label, options.renderer ?? null, variant);
 
   const geo = new THREE.PlaneGeometry(width, height);
   const mat = new THREE.MeshBasicMaterial({

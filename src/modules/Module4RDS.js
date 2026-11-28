@@ -9,6 +9,7 @@ import { clearGroup } from './clearGroup.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
 import { recordModuleResult } from '../domain/sessionState.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
+import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module4RDS {
   constructor(stereo, calibration, monoRound, onComplete) {
@@ -23,7 +24,18 @@ export class Module4RDS {
     this._buildFrame();
     this._buildPointCloud();
     this._buildUI();
+    this._resetBtn = createModuleResetControl(this.group, {
+      moduleId: 'rds',
+      onReset: () => this._resetModule(),
+    });
     this.stereo.setMono(this.phase === 'mono');
+  }
+
+  _resetModule() {
+    this.phase = 'mono';
+    this.monoAnswer = null;
+    this.stereo.setMono(true);
+    this._buildUI();
   }
 
   _buildFrame() {
@@ -219,7 +231,7 @@ export class Module4RDS {
   }
 
   getInteractables() {
-    return this.ui.children;
+    return moduleInteractables(this.ui, this._resetBtn);
   }
 
   onGazeSelect(mesh) {

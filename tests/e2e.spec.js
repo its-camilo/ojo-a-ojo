@@ -180,6 +180,78 @@ test('Recorrido secuencial — 4 módulos, tarjetas y JSON completos', async ({ 
   expect(exportOk).toBeTruthy();
 });
 
+test('Reiniciar módulo — borra persistencia y vuelve a ronda 1/2', async ({ page }) => {
+  await startCardboardFlow(page);
+
+  await page.evaluate(() => {
+    const session = {
+      modules: {
+        balance: {
+          moduleId: 'balance',
+          imbalanceRatio: 0.62,
+          valid: true,
+          recordedAt: new Date().toISOString(),
+        },
+      },
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    localStorage.setItem('ojo-a-ojo-results-v1', JSON.stringify(session));
+  });
+
+  await page.getByRole('button', { name: 'Abrir módulo' }).nth(1).click();
+  await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
+
+  await page.evaluate(() => {
+    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
+    const answer = mod.getInteractables().find((b) => String(b.userData?.label ?? '').includes('Convexa'));
+    mod.onGazeSelect(answer);
+  });
+  await page.waitForTimeout(200);
+
+  const afterTrial = await page.evaluate(() => {
+    const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+    const data = raw ? JSON.parse(raw) : null;
+    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
+    return {
+      hasHollow: Boolean(data?.modules?.['hollow-mask']),
+      hollowPartial: data?.modules?.['hollow-mask']?.partial === true,
+      phase: mod.phase,
+      hasBalance: Boolean(data?.modules?.balance),
+    };
+  });
+  expect(afterTrial.hasHollow).toBeTruthy();
+  expect(afterTrial.hollowPartial).toBeTruthy();
+  expect(afterTrial.phase).toBe('stereo');
+  expect(afterTrial.hasBalance).toBeTruthy();
+
+  await page.evaluate(() => {
+    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
+    const reset = mod.getInteractables().find((b) => String(b.userData?.label ?? '').includes('Reiniciar'));
+    mod.onGazeSelect(reset);
+  });
+  await page.waitForTimeout(250);
+
+  const afterReset = await page.evaluate(() => {
+    const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+    const data = raw ? JSON.parse(raw) : null;
+    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
+    const monoBtn = mod.getInteractables().find((b) => String(b.userData?.label ?? '').includes('1/2 Un ojo'));
+    return {
+      hasHollow: Boolean(data?.modules?.['hollow-mask']),
+      hasBalance: Boolean(data?.modules?.balance),
+      phase: mod.phase,
+      monoRoundUi: Boolean(monoBtn),
+      answersEmpty: Object.keys(mod.answers || {}).length === 0,
+    };
+  });
+  expect(afterReset.hasHollow).toBeFalsy();
+  expect(afterReset.hasBalance).toBeTruthy();
+  expect(afterReset.phase).toBe('mono');
+  expect(afterReset.monoRoundUi).toBeTruthy();
+  expect(afterReset.answersEmpty).toBeTruthy();
+});
+
 test('Router SPA — resumen sin sesión redirige a inicio', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => localStorage.removeItem('ojo-a-ojo-results-v1'));

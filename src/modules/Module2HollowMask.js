@@ -6,6 +6,7 @@ import { makePlasterTexture } from '../rendering/proceduralTextures.js';
 import { enableSharedStereoLayers } from '../rendering/stereoLayers.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
 import { recordModuleResult } from '../domain/sessionState.js';
+import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module2HollowMask {
   constructor(stereo, monoRound, onComplete) {
@@ -90,6 +91,10 @@ export class Module2HollowMask {
     this.ui = new THREE.Group();
     this._promptButtons();
     this.group.add(this.ui);
+    this._resetBtn = createModuleResetControl(this.group, {
+      moduleId: 'hollow-mask',
+      onReset: () => this._resetModule(),
+    });
     enableSharedStereoLayers(this.group);
 
     this.stereo.setMono(this.phase === 'mono');
@@ -97,6 +102,13 @@ export class Module2HollowMask {
 
   _roundTag() {
     return this.phase === 'mono' ? '1/2 Un ojo' : '2/2 Dos ojos';
+  }
+
+  _resetModule() {
+    this.phase = 'mono';
+    this.answers = {};
+    this.stereo.setMono(true);
+    this._promptButtons();
   }
 
   _promptButtons() {
@@ -173,7 +185,7 @@ export class Module2HollowMask {
   }
 
   getInteractables() {
-    return this.ui.children;
+    return moduleInteractables(this.ui, this._resetBtn);
   }
 
   onGazeSelect(mesh) {
