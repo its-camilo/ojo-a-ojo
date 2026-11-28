@@ -26,6 +26,7 @@ export class Module4RDS {
     this._buildUI();
     this._resetBtn = createModuleResetControl(this.group, {
       moduleId: 'rds',
+      preset: 'rds',
       onReset: () => this._resetModule(),
     });
     this.stereo.setMono(this.phase === 'mono');
@@ -118,7 +119,7 @@ export class Module4RDS {
       const ly = (Math.random() - 0.5) * spread * 0.5;
       const y = ly + 0.25;
       const z = (Math.random() - 0.5) * 0.28 - 2.62;
-      const inSquare = Math.abs(x) < 0.38 && Math.abs(ly) < 0.38;
+      const inSquare = Math.abs(x) < 0.32 && Math.abs(ly) < 0.32;
       const disp = inSquare ? halfDisp : 0;
       const scale = inSquare ? 1.15 + Math.random() * 0.15 : 0.75 + Math.random() * 0.2;
 

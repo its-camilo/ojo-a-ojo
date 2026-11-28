@@ -46,8 +46,17 @@ function drawLabelTexture(label, renderer = null, variant = 'default') {
   const secondary = lines.slice(1).join(' ');
 
   const maxW = CANVAS_W - pad * 3.5;
-  let titleSize = primary.length > 22 ? 128 : primary.length > 16 ? 142 : 158;
-  let subSize = secondary ? 92 : 0;
+  let titleSize =
+    variant === 'reset'
+      ? primary.length > 18
+        ? 132
+        : 152
+      : primary.length > 22
+        ? 128
+        : primary.length > 16
+          ? 142
+          : 158;
+  let subSize = secondary ? (variant === 'reset' ? 96 : 92) : 0;
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -98,16 +107,18 @@ export function createGazeButton(label, position, onSelect, options = {}) {
   const tex = drawLabelTexture(label, options.renderer ?? null, variant);
 
   const geo = new THREE.PlaneGeometry(width, height);
+  const uiOverlay = options.uiOverlay === true || variant === 'reset';
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
-    depthTest: true,
+    depthTest: uiOverlay ? false : true,
+    depthWrite: false,
     side: THREE.FrontSide,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(position);
   mesh.rotation.set(0, 0, 0);
-  mesh.renderOrder = 120;
+  mesh.renderOrder = variant === 'reset' ? 210 : uiOverlay ? 180 : 120;
   mesh.userData.gazeButton = true;
   mesh.userData.label = label;
   mesh.userData.onSelect = onSelect;

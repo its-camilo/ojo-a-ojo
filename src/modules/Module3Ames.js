@@ -27,6 +27,7 @@ export class Module3Ames {
     this.group.add(this.ui);
     this._resetBtn = createModuleResetControl(this.group, {
       moduleId: 'ames',
+      preset: 'ames',
       onReset: () => this._resetModule(),
     });
 

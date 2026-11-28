@@ -1,12 +1,10 @@
 import * as THREE from 'three';
 import { createGazeButton } from '../rendering/gazeButton.js';
 import { clearModuleResult } from '../domain/sessionState.js';
-import { UI_RING_Z } from './uiLayout.js';
+import { getResetPosition, RESET_BUTTON_SIZE, UI_FRONT_Z } from './uiLayout.js';
 import { enableSharedStereoLayers } from '../rendering/stereoLayers.js';
 
-/** Debajo del anillo de respuestas, alejado del estímulo central en Y. */
-const RESET_POSITION = new THREE.Vector3(0, -1.16, UI_RING_Z);
-const FEEDBACK_POSITION = new THREE.Vector3(0, 0.62, UI_RING_Z - 0.12);
+const FEEDBACK_POSITION = new THREE.Vector3(0, 0.78, UI_FRONT_Z + 0.02);
 const FEEDBACK_MS = 1500;
 
 function drawFeedbackTexture() {
@@ -49,10 +47,15 @@ function showResetFeedback(group, resetBtn) {
   }
 
   const tex = drawFeedbackTexture();
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: true });
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.28), mat);
   mesh.position.copy(FEEDBACK_POSITION);
-  mesh.renderOrder = 130;
+  mesh.renderOrder = 220;
   mesh.userData.gazeButton = false;
   enableSharedStereoLayers(mesh);
   group.add(mesh);
@@ -78,18 +81,24 @@ function showResetFeedback(group, resetBtn) {
 /**
  * Botón discreto de reinicio de estadísticas del módulo actual.
  * @param {THREE.Group} parentGroup
- * @param {{ moduleId: string, onReset: () => void }} opts
+ * @param {{ moduleId: string, preset: string, onReset: () => void }} opts
  */
-export function createModuleResetControl(parentGroup, { moduleId, onReset }) {
+export function createModuleResetControl(parentGroup, { moduleId, preset, onReset }) {
+  const pos = getResetPosition(preset);
   const btn = createGazeButton(
     'Reiniciar\n(empezar medición de 0)',
-    RESET_POSITION,
+    pos,
     () => {
       clearModuleResult(moduleId);
       onReset();
       showResetFeedback(parentGroup, btn);
     },
-    { width: 0.72, height: 0.25, variant: 'reset' }
+    {
+      width: RESET_BUTTON_SIZE.width,
+      height: RESET_BUTTON_SIZE.height,
+      variant: 'reset',
+      uiOverlay: true,
+    }
   );
   btn.userData._baseScale = 1;
   parentGroup.add(btn);

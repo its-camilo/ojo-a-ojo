@@ -93,6 +93,7 @@ export class Module2HollowMask {
     this.group.add(this.ui);
     this._resetBtn = createModuleResetControl(this.group, {
       moduleId: 'hollow-mask',
+      preset: 'hollow',
       onReset: () => this._resetModule(),
     });
     enableSharedStereoLayers(this.group);
