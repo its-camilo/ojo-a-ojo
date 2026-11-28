@@ -59,6 +59,15 @@ export function recordModuleResult(moduleId, payload) {
   saveSessionResults(appState.session);
 }
 
+/** Borra el resultado de un módulo en memoria y en localStorage sin afectar el resto. */
+export function clearModuleResult(moduleId) {
+  mergeSessionFromPersistence();
+  if (appState.session.modules[moduleId] !== undefined) {
+    delete appState.session.modules[moduleId];
+  }
+  saveSessionResults(appState.session);
+}
+
 export function finishSession() {
   appState.session.finishedAt = new Date().toISOString();
   saveSessionResults(appState.session);

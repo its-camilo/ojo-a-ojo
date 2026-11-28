@@ -5,6 +5,7 @@ import { injectColorOps, prepareGlslForThree } from '../rendering/shaderBuild.js
 import { Staircase1up1down } from '../domain/psychophysics.js';
 import { LAYER_LEFT, LAYER_RIGHT } from '../rendering/StereoRenderer.js';
 import { createButtonRow } from './uiLayout.js';
+import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
 
@@ -122,12 +123,12 @@ export class Module1Balance {
 
     const torusL = new THREE.Mesh(new THREE.TorusKnotGeometry(0.28, 0.07, 48, 8), matLeft);
     torusL.layers.set(LAYER_LEFT);
-    torusL.position.set(-0.28, 0.22, -2.32);
+    torusL.position.set(-0.22, 0.18, -2.32);
     torusL.castShadow = true;
 
     const prismR = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), matRight);
     prismR.layers.set(LAYER_RIGHT);
-    prismR.position.set(0.3, -0.02, -2.28);
+    prismR.position.set(0.24, 0.02, -2.28);
     prismR.castShadow = true;
 
     const rodL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 20), matLeft);
@@ -185,6 +186,18 @@ export class Module1Balance {
       },
     ], { preset: 'balance' }).forEach((b) => this.ui.add(b));
     this.group.add(this.ui);
+    this._resetBtn = createModuleResetControl(this.group, {
+      moduleId: 'balance',
+      preset: 'balance',
+      onReset: () => this._resetModule(),
+    });
+  }
+
+  _resetModule() {
+    this.staircase = new Staircase1up1down({ start: 0.5, step: 0.05 });
+    this.leftContrast = 0.5;
+    this.rightContrast = 0.5;
+    this._syncContrasts();
   }
 
   _trial(reportRight) {
@@ -232,7 +245,7 @@ export class Module1Balance {
   }
 
   getInteractables() {
-    return this.ui.children;
+    return moduleInteractables(this.ui, this._resetBtn);
   }
 
   onGazeSelect(mesh) {

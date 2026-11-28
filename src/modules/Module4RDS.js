@@ -9,6 +9,7 @@ import { clearGroup } from './clearGroup.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
 import { recordModuleResult } from '../domain/sessionState.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
+import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module4RDS {
   constructor(stereo, calibration, monoRound, onComplete) {
@@ -23,7 +24,19 @@ export class Module4RDS {
     this._buildFrame();
     this._buildPointCloud();
     this._buildUI();
+    this._resetBtn = createModuleResetControl(this.group, {
+      moduleId: 'rds',
+      preset: 'rds',
+      onReset: () => this._resetModule(),
+    });
     this.stereo.setMono(this.phase === 'mono');
+  }
+
+  _resetModule() {
+    this.phase = 'mono';
+    this.monoAnswer = null;
+    this.stereo.setMono(true);
+    this._buildUI();
   }
 
   _buildFrame() {
@@ -106,7 +119,7 @@ export class Module4RDS {
       const ly = (Math.random() - 0.5) * spread * 0.5;
       const y = ly + 0.25;
       const z = (Math.random() - 0.5) * 0.28 - 2.62;
-      const inSquare = Math.abs(x) < 0.38 && Math.abs(ly) < 0.38;
+      const inSquare = Math.abs(x) < 0.32 && Math.abs(ly) < 0.32;
       const disp = inSquare ? halfDisp : 0;
       const scale = inSquare ? 1.15 + Math.random() * 0.15 : 0.75 + Math.random() * 0.2;
 
@@ -219,7 +232,7 @@ export class Module4RDS {
   }
 
   getInteractables() {
-    return this.ui.children;
+    return moduleInteractables(this.ui, this._resetBtn);
   }
 
   onGazeSelect(mesh) {
