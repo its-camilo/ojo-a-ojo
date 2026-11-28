@@ -7,36 +7,20 @@ import { LAYER_LEFT, LAYER_RIGHT } from '../rendering/StereoRenderer.js';
 import { createButtonRow } from './uiLayout.js';
 import { clearGroup } from './clearGroup.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
-import { recordModuleResult } from '../domain/sessionState.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
-import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module4RDS {
-  constructor(stereo, calibration, monoRound, onComplete) {
+  constructor(stereo, calibration, _monoRound, onComplete) {
     this.stereo = stereo;
     this.calibration = calibration;
-    this.monoRound = monoRound;
     this.onComplete = onComplete;
     this.group = new THREE.Group();
     this.disparityPx = 6;
-    this.phase = 'mono';
     this._envHandle = null;
     this._buildFrame();
     this._buildPointCloud();
     this._buildUI();
-    this._resetBtn = createModuleResetControl(this.group, {
-      moduleId: 'rds',
-      preset: 'rds',
-      onReset: () => this._resetModule(),
-    });
-    this.stereo.setMono(this.phase === 'mono');
-  }
-
-  _resetModule() {
-    this.phase = 'mono';
-    this.monoAnswer = null;
-    this.stereo.setMono(true);
-    this._buildUI();
+    this.stereo.setMono(false);
   }
 
   _buildFrame() {
@@ -113,7 +97,7 @@ export class Module4RDS {
     this.pointsRight.layers.set(LAYER_RIGHT);
 
     const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
+    const color = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const x = (Math.random() - 0.5) * spread;
       const ly = (Math.random() - 0.5) * spread * 0.5;
@@ -154,71 +138,39 @@ export class Module4RDS {
     this.group.add(dotLight);
   }
 
-  _roundTag() {
-    return this.phase === 'mono' ? '1/2 Un ojo' : '2/2 Dos ojos';
-  }
-
   _buildUI() {
     if (!this.ui) this.ui = new THREE.Group();
     clearGroup(this.ui);
-    const round = this._roundTag();
-    createButtonRow([
-      {
-        label: `Sobresale\n(${round} · hacia mí)`,
-        onSelect: () => this._answer('near'),
-      },
-      {
-        label: `Se hunde\n(${round} · atrás)`,
-        onSelect: () => this._answer('far'),
-      },
-      {
-        label: `No veo relieve\n(${round} · plano)`,
-        onSelect: () => this._answer('none'),
-      },
-    ], { preset: 'rds' }).forEach((b) => this.ui.add(b));
+    createButtonRow(
+      [
+        { label: 'Sobresale\n(hacia mí)', onSelect: () => this._answer('near') },
+        { label: 'Se hunde\n(más atrás)', onSelect: () => this._answer('far') },
+        { label: 'No veo relieve\n(parece plano)', onSelect: () => this._answer('none') },
+      ],
+      { preset: 'rds' }
+    ).forEach((b) => this.ui.add(b));
     if (!this.ui.parent) this.group.add(this.ui);
   }
 
-  _saveMonoPartial() {
-    recordModuleResult('rds', {
-      moduleId: 'rds',
-      title: 'RDS 3D grueso (Julesz)',
-      disparityPx: this.disparityPx,
-      monoDepth: this.monoAnswer,
-      stereoDepth: null,
-      partial: true,
-      completedRounds: ['mono'],
-    });
-  }
-
   _answer(depth) {
-    if (this.phase === 'mono') {
-      this.monoAnswer = depth;
-      this._saveMonoPartial();
-      this.phase = 'stereo';
-      this.stereo.setMono(false);
-      clearGroup(this.ui);
-      this._buildUI();
-      return;
-    }
     const arc = disparityPxToArcsec(this.calibration.ppi, this.disparityPx);
     this.onComplete({
       moduleId: 'rds',
       title: 'RDS 3D grueso (Julesz)',
       disparityPx: this.disparityPx,
       disparityArcsec: arc,
-      monoDepth: this.monoAnswer ?? depth,
       stereoDepth: depth,
+      depth,
       partial: false,
-      completedRounds: ['mono', 'stereo'],
       interpretation:
-        `Tamizaje de estereopsis global gruesa (Julesz, 1960; Bonfanti et al., 2015). No mide estereoagudeza clínica fina. Si no percibe figura solo en estéreo, puede haber limitación binocular.`,
+        'Tamizaje de estereopsis global gruesa (Julesz, 1960). Si no percibe figura entre los puntos, puede haber limitación binocular momentánea o de esta prueba.',
     });
   }
 
   mount() {
     this.stereo.renderer.toneMappingExposure = 1.38;
     this.stereo.addToScene(this.group);
+    this.stereo.setMono(false);
   }
 
   unmount() {
@@ -232,7 +184,7 @@ export class Module4RDS {
   }
 
   getInteractables() {
-    return moduleInteractables(this.ui, this._resetBtn);
+    return this.ui.children;
   }
 
   onGazeSelect(mesh) {
@@ -240,7 +192,6 @@ export class Module4RDS {
   }
 
   completeForE2e() {
-    this._answer('near');
     this._answer('near');
   }
 }

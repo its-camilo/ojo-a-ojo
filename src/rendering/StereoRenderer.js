@@ -199,7 +199,12 @@ export class StereoRenderer {
   _applyModeLayout() {
     if (this.mode === 'cardboard') {
       this.container.classList.add('viewer--landscape');
-      void this.renderer.domElement.requestFullscreen?.().catch(() => {});
+      const skipFs =
+        typeof navigator !== 'undefined' &&
+        (navigator.webdriver || /playwright/i.test(navigator.userAgent || ''));
+      if (!skipFs) {
+        void this.renderer.domElement.requestFullscreen?.().catch(() => {});
+      }
     }
   }
 

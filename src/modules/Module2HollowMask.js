@@ -5,17 +5,12 @@ import { buildHollowFaceGeometry } from './hollowFaceGeometry.js';
 import { makePlasterTexture } from '../rendering/proceduralTextures.js';
 import { enableSharedStereoLayers } from '../rendering/stereoLayers.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
-import { recordModuleResult } from '../domain/sessionState.js';
-import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module2HollowMask {
-  constructor(stereo, monoRound, onComplete) {
+  constructor(stereo, _monoRound, onComplete) {
     this.stereo = stereo;
-    this.monoRound = monoRound;
     this.onComplete = onComplete;
     this.group = new THREE.Group();
-    this.phase = 'mono';
-    this.answers = {};
     this._buildScene();
   }
 
@@ -91,82 +86,32 @@ export class Module2HollowMask {
     this.ui = new THREE.Group();
     this._promptButtons();
     this.group.add(this.ui);
-    this._resetBtn = createModuleResetControl(this.group, {
-      moduleId: 'hollow-mask',
-      preset: 'hollow',
-      onReset: () => this._resetModule(),
-    });
     enableSharedStereoLayers(this.group);
-
-    this.stereo.setMono(this.phase === 'mono');
-  }
-
-  _roundTag() {
-    return this.phase === 'mono' ? '1/2 Un ojo' : '2/2 Dos ojos';
-  }
-
-  _resetModule() {
-    this.phase = 'mono';
-    this.answers = {};
-    this.stereo.setMono(true);
-    this._promptButtons();
+    this.stereo.setMono(false);
   }
 
   _promptButtons() {
     clearGroup(this.ui);
-    const round = this._roundTag();
-    createButtonRow([
-      {
-        label: `Convexa\n(${round} · afuera)`,
-        onSelect: () => this._answer('convex'),
-      },
-      {
-        label: `Cóncava\n(${round} · adentro)`,
-        onSelect: () => this._answer('concave'),
-      },
-    ], { preset: 'hollow' }).forEach((b) => this.ui.add(b));
-  }
-
-  _saveMonoPartial() {
-    recordModuleResult('hollow-mask', {
-      moduleId: 'hollow-mask',
-      title: 'Máscara hueca 3D',
-      monoPercept: this.answers.mono,
-      stereoPercept: null,
-      partial: true,
-      completedRounds: ['mono'],
-    });
+    createButtonRow(
+      [
+        { label: 'Convexa\n(la veo saliendo)', onSelect: () => this._answer('convex') },
+        { label: 'Cóncava\n(la veo hueca)', onSelect: () => this._answer('concave') },
+      ],
+      { preset: 'hollow' }
+    ).forEach((b) => this.ui.add(b));
   }
 
   _answer(percept) {
-    this.answers[this.phase] = percept;
-    if (this.phase === 'mono') {
-      this._saveMonoPartial();
-      this.phase = 'stereo';
-      this.stereo.setMono(false);
-      this._promptButtons();
-    } else {
-      this._finish();
-    }
-  }
-
-  _finish() {
-    const mono = this.answers.mono || 'sin respuesta';
-    const stereo = this.answers.stereo || 'sin respuesta';
-    let interpretation =
-      'La máscara hueca suele percibirse convexa sin disparidad (Gregory, 1970; Hill y Bruce, 1993). Si en estéreo reporta concavidad o cambia el juicio, puede haber uso de disparidad binocular.';
-    if (mono === 'convex' && stereo === 'concave') {
-      interpretation +=
-        ' Patrón observado: ilusión más fuerte en monocular; estereopsis ayudó a desambiguar a corta distancia.';
-    }
-
+    const interpretation =
+      percept === 'concave'
+        ? 'Reportó la cara como hueca hacia adentro: su vista binocular pudo usar disparidad para desambiguar (Hill y Bruce, 1993).'
+        : 'Reportó la cara saliendo hacia fuera: la ilusión de convexidad suele dominar si la prior domina (Gregory, 1970).';
     this.onComplete({
       moduleId: 'hollow-mask',
       title: 'Máscara hueca 3D',
-      monoPercept: mono,
-      stereoPercept: stereo,
+      stereoPercept: percept,
+      percept,
       partial: false,
-      completedRounds: ['mono', 'stereo'],
       interpretation,
     });
   }
@@ -176,6 +121,7 @@ export class Module2HollowMask {
     this.stereo.scene.environment = null;
     this.stereo.renderer.toneMappingExposure = 1.14;
     this.stereo.addToScene(this.group);
+    this.stereo.setMono(false);
   }
 
   unmount() {
@@ -186,7 +132,7 @@ export class Module2HollowMask {
   }
 
   getInteractables() {
-    return moduleInteractables(this.ui, this._resetBtn);
+    return this.ui.children;
   }
 
   onGazeSelect(mesh) {
@@ -194,7 +140,6 @@ export class Module2HollowMask {
   }
 
   completeForE2e() {
-    this._answer('convex');
     this._answer('concave');
   }
 }

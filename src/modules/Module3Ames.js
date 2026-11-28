@@ -4,16 +4,12 @@ import { clearGroup } from './clearGroup.js';
 import { enableSharedStereoLayers } from '../rendering/stereoLayers.js';
 import { buildCollineatedRoom, syncRoomWorldUniforms } from './amesBuild.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
-import { recordModuleResult } from '../domain/sessionState.js';
-import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
 
 export class Module3Ames {
-  constructor(stereo, monoRound, onComplete) {
+  constructor(stereo, _monoRound, onComplete) {
     this.stereo = stereo;
     this.onComplete = onComplete;
     this.group = new THREE.Group();
-    this.phase = 'mono';
-    this.answer = null;
     this._buildRoom();
   }
 
@@ -25,79 +21,30 @@ export class Module3Ames {
     this._buildPromptButtons();
     enableSharedStereoLayers(this.ui);
     this.group.add(this.ui);
-    this._resetBtn = createModuleResetControl(this.group, {
-      moduleId: 'ames',
-      preset: 'ames',
-      onReset: () => this._resetModule(),
-    });
-
-    this.stereo.setMono(this.phase === 'mono');
-  }
-
-  _roundTag() {
-    return this.phase === 'mono' ? '1/2 Un ojo' : '2/2 Dos ojos';
-  }
-
-  _resetModule() {
-    this.phase = 'mono';
-    this.monoAnswer = null;
-    this.stereo.setMono(true);
-    this._buildPromptButtons();
+    this.stereo.setMono(false);
   }
 
   _buildPromptButtons() {
     clearGroup(this.ui);
-    const round = this._roundTag();
-    createButtonRow([
-      {
-        label: `Izquierda\n(${round} · fig. roja)`,
-        onSelect: () => this._answer('left'),
-      },
-      {
-        label: `Derecha\n(${round} · fig. azul)`,
-        onSelect: () => this._answer('right'),
-      },
-      {
-        label: `Iguales\n(${round} · mismo tamaño)`,
-        onSelect: () => this._answer('equal'),
-      },
-    ], { preset: 'ames' }).forEach((b) => this.ui.add(b));
-  }
-
-  _saveMonoPartial() {
-    recordModuleResult('ames', {
-      moduleId: 'ames',
-      title: 'Cuarto de Ames 3D',
-      monoJudgment: this.monoAnswer,
-      stereoJudgment: null,
-      partial: true,
-      completedRounds: ['mono'],
-    });
+    createButtonRow(
+      [
+        { label: 'Izquierda\n(fig. roja más grande)', onSelect: () => this._answer('left') },
+        { label: 'Derecha\n(fig. azul más grande)', onSelect: () => this._answer('right') },
+        { label: 'Iguales\n(mismo tamaño)', onSelect: () => this._answer('equal') },
+      ],
+      { preset: 'ames' }
+    ).forEach((b) => this.ui.add(b));
   }
 
   _answer(choice) {
-    if (this.phase === 'mono') {
-      this.monoAnswer = choice;
-      this._saveMonoPartial();
-      this.phase = 'stereo';
-      this.stereo.setMono(false);
-      this._buildPromptButtons();
-    } else {
-      this._finish(choice);
-    }
-  }
-
-  _finish(stereoChoice) {
     const interpretation =
-      'Cuarto con colineación proyectiva exacta (Ittelson, 1952; Sawada, 2024): desde la mirilla la habitación rectangular es matemáticamente coherente. Compare si la estereopsis atenúa la ilusión de escala.';
-
+      'Cuarto con colineación proyectiva (Ittelson, 1952): compare si la estereopsis atenúa la ilusión de escala.';
     this.onComplete({
       moduleId: 'ames',
       title: 'Cuarto de Ames 3D',
-      monoJudgment: this.monoAnswer ?? stereoChoice,
-      stereoJudgment: stereoChoice,
+      stereoJudgment: choice,
+      judgment: choice,
       partial: false,
-      completedRounds: ['mono', 'stereo'],
       interpretation,
     });
   }
@@ -108,6 +55,7 @@ export class Module3Ames {
     this.stereo.renderer.toneMappingExposure = 1.12;
     this.stereo.addToScene(this.group);
     if (this._room) syncRoomWorldUniforms(this._room);
+    this.stereo.setMono(false);
   }
 
   unmount() {
@@ -119,7 +67,7 @@ export class Module3Ames {
   }
 
   getInteractables() {
-    return moduleInteractables(this.ui, this._resetBtn);
+    return this.ui.children;
   }
 
   onGazeSelect(mesh) {
@@ -127,7 +75,6 @@ export class Module3Ames {
   }
 
   completeForE2e() {
-    this._answer('right');
-    this._finish('equal');
+    this._answer('equal');
   }
 }

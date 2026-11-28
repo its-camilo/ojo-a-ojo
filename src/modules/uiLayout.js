@@ -36,32 +36,6 @@ function circularPairPositions(R, z) {
   return [new THREE.Vector3(-R, 0, z), new THREE.Vector3(R, 0, z)];
 }
 
-function lowestAnswerEdge(preset, presetName) {
-  const { R, height, uiZ } = preset;
-  if (presetName === 'hollow') {
-    return { y: -height / 2, z: uiZ };
-  }
-  return { y: -R * SIN30 - height / 2, z: uiZ };
-}
-
-/**
- * Posición del botón Reiniciar: debajo del anillo de respuestas.
- * @param {keyof typeof PRESETS} presetName
- */
-export function getResetPosition(presetName) {
-  const preset = PRESETS[presetName];
-  if (!preset) {
-    return new THREE.Vector3(0, -0.95, UI_FRONT_Z);
-  }
-  const resetH = RESET_BUTTON_SIZE.height;
-  const gap = 0.12;
-  const { y, z } = lowestAnswerEdge(preset, presetName);
-  const resetY = y - gap - resetH / 2;
-  return new THREE.Vector3(0, resetY, z + 0.02);
-}
-
-export const RESET_BUTTON_SIZE = { width: 1.05, height: 0.36 };
-
 function maxPairWidth(R) {
   return 2 * R - ANSWER_BUTTON_GAP;
 }
