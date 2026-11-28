@@ -1,6 +1,11 @@
 import { ViewerSession, MODULE_IDS } from '../../rendering/ViewerSession.js';
 import { DeviceOrientationController } from '../../services/deviceOrientation.js';
-import { appState, mergeSessionFromPersistence, setState } from '../../domain/sessionState.js';
+import {
+  appState,
+  clearAllModuleResults,
+  mergeSessionFromPersistence,
+  setState,
+} from '../../domain/sessionState.js';
 
 const MODULE_META = [
   { id: 'balance', n: 1, title: 'Balance dicóptico 3D', desc: 'Supresión / dominancia (Martín et al., 2020)' },
@@ -15,17 +20,23 @@ export function renderSession(root, state, { onNavigate }) {
   const cal = state.calibration;
   const mode = state.mode || 'cardboard';
 
-  const disposeViewer = () => {
-    sequenceIndex = null;
-    viewer?.dispose();
-    viewer = null;
+  const exitFullscreenIfNeeded = () => {
+    if (typeof document === 'undefined' || !document.fullscreenElement) return;
+    void document.exitFullscreen().catch(() => {});
+  };
+
+  const teardownViewer = () => {
+    exitFullscreenIfNeeded();
+    if (viewer) {
+      viewer.dispose();
+      viewer = null;
+    }
     setState({ viewerActive: false });
   };
 
-  const showHub = () => {
-    disposeViewer();
+  const paintHub = () => {
     mergeSessionFromPersistence();
-    const savedMods = appState.session?.modules ?? {};
+    const savedMods = { ...(appState.session?.modules ?? {}) };
     root.innerHTML = `
       <main class="screen screen--modules">
         <header>
@@ -54,6 +65,12 @@ export function renderSession(root, state, { onNavigate }) {
             </li>`
           ).join('')}
         </ol>
+        <div class="session-reset-bar">
+          <button type="button" class="btn btn--ghost" id="btn-clear-all" data-testid="btn-clear-all">
+            Empezar medición de 0
+          </button>
+          <p class="hint">Borra los resultados de los cuatro módulos de esta sesión.</p>
+        </div>
         <div class="actions-row">
           <button type="button" class="btn btn--ghost" id="btn-calib">Calibración</button>
           <button type="button" class="btn btn--ghost" id="btn-seq">Recorrido secuencial</button>
@@ -68,6 +85,26 @@ export function renderSession(root, state, { onNavigate }) {
       btn.onclick = () => beginModuleFromGesture(btn.dataset.module);
     });
     root.querySelector('#btn-seq')?.addEventListener('click', () => beginModuleFromGesture(MODULE_IDS[0], 0));
+
+    let clearArmed = false;
+    const btnClear = root.querySelector('#btn-clear-all');
+    btnClear?.addEventListener('click', () => {
+      const msg =
+        '¿Borrar los resultados de los cuatro módulos? No se puede deshacer.';
+      if (!clearArmed && !window.confirm(msg)) {
+        clearArmed = true;
+        btnClear.textContent = 'Toca otra vez para confirmar';
+        setTimeout(() => {
+          clearArmed = false;
+          btnClear.textContent = 'Empezar medición de 0';
+        }, 5000);
+        return;
+      }
+      clearArmed = false;
+      btnClear.textContent = 'Empezar medición de 0';
+      clearAllModuleResults();
+      showHub();
+    });
     root.querySelector('#countdown')?.addEventListener('click', () => {
       let n = 3;
       const btn = root.querySelector('#countdown');
@@ -81,11 +118,25 @@ export function renderSession(root, state, { onNavigate }) {
     });
   };
 
+  const showHub = () => {
+    sequenceIndex = null;
+    teardownViewer();
+    paintHub();
+  };
+
+  const exitViewerToHub = () => {
+    sequenceIndex = null;
+    viewer?.stopModule();
+    mergeSessionFromPersistence();
+    teardownViewer();
+    paintHub();
+  };
+
   const runSequence = (index = 0) => {
     sequenceIndex = index;
     if (index >= MODULE_IDS.length) {
       mergeSessionFromPersistence();
-      disposeViewer();
+      teardownViewer();
       sequenceIndex = null;
       onNavigate('summary');
       return;
@@ -123,7 +174,7 @@ export function renderSession(root, state, { onNavigate }) {
 
     const mount = root.querySelector('#viewer-mount');
     setState({ viewerActive: true });
-    viewer?.dispose();
+    teardownViewer();
 
     viewer = new ViewerSession(mount, {
       calibration: cal,
@@ -177,14 +228,11 @@ export function renderSession(root, state, { onNavigate }) {
       }
     });
 
-    root.querySelector('#exit-viewer').onclick = () => {
-      sequenceIndex = null;
-      showHub();
-    };
+    root.querySelector('#exit-viewer').onclick = () => exitViewerToHub();
     mount.focus();
   };
 
   showHub();
 
-  return disposeViewer;
+  return teardownViewer;
 }

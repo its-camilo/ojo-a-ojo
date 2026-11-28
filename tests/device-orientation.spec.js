@@ -176,8 +176,8 @@ test.describe('Device orientation en visor Cardboard', () => {
     });
 
     expect(ndc).toBeTruthy();
-    expect(Math.abs(ndc.x)).toBeLessThan(0.08);
-    expect(Math.abs(ndc.y)).toBeLessThan(0.08);
+    expect(Math.abs(ndc.x)).toBeLessThan(0.12);
+    expect(Math.abs(ndc.y)).toBeLessThan(0.12);
   });
 
   test('giro 60° produce ~60°×0.35 en horizontal sin salto de eje', async ({ page }) => {

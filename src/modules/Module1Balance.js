@@ -5,7 +5,7 @@ import { injectColorOps, prepareGlslForThree } from '../rendering/shaderBuild.js
 import { Staircase1up1down } from '../domain/psychophysics.js';
 import { LAYER_LEFT, LAYER_RIGHT } from '../rendering/StereoRenderer.js';
 import { createButtonRow } from './uiLayout.js';
-import { createModuleResetControl, moduleInteractables } from './moduleReset.js';
+import { recordModuleResult } from '../domain/sessionState.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
 
@@ -186,48 +186,56 @@ export class Module1Balance {
       },
     ], { preset: 'balance' }).forEach((b) => this.ui.add(b));
     this.group.add(this.ui);
-    this._resetBtn = createModuleResetControl(this.group, {
-      moduleId: 'balance',
-      preset: 'balance',
-      onReset: () => this._resetModule(),
-    });
   }
 
-  _resetModule() {
-    this.staircase = new Staircase1up1down({ start: 0.5, step: 0.05 });
-    this.leftContrast = 0.5;
-    this.rightContrast = 0.5;
-    this._syncContrasts();
+  _balancePayload(finished = false) {
+    const est = this.staircase.getEstimate();
+    const complete = finished && est.done;
+    return {
+      moduleId: 'balance',
+      title: 'Balance dicóptico 3D',
+      imbalanceRatio: est.imbalanceRatio,
+      valid: complete ? est.valid : false,
+      reversals: est.reversals,
+      trials: est.trials,
+      partial: !complete,
+      interpretation:
+        'Indicio exploratorio de desequilibrio interocular en contraste (estilo Martín et al., 2020). IR≈1 sugiere equilibrio relativo; valores alejados de 1 merecen consulta profesional.',
+    };
+  }
+
+  _persistTrialProgress() {
+    if (this.staircase.trialCount < 1) return;
+    recordModuleResult('balance', this._balancePayload(false));
+  }
+
+  flushPartialResult() {
+    if (this.staircase.trialCount < 1 || this.staircase.done) return;
+    this._persistTrialProgress();
   }
 
   _trial(reportRight) {
     const est = this.staircase.record(reportRight);
-    if (est.done) this._finish();
     this.leftContrast = est.imbalanceRatio;
     this.rightContrast = 1.0;
     this._syncContrasts();
+    this._persistTrialProgress();
+    if (est.done) this._finish();
   }
 
   _trialBalanced() {
     const est = this.staircase.recordBalanced();
-    if (est.done) this._finish();
     this.leftContrast = est.imbalanceRatio;
     this.rightContrast = 1.0;
     this._syncContrasts();
+    this._persistTrialProgress();
+    if (est.done) this._finish();
   }
 
   _finish() {
-    const est = this.staircase.getEstimate();
-    this.onComplete({
-      moduleId: 'balance',
-      title: 'Balance dicóptico 3D',
-      imbalanceRatio: est.imbalanceRatio,
-      valid: est.valid,
-      reversals: est.reversals,
-      trials: est.trials,
-      interpretation:
-        'Indicio exploratorio de desequilibrio interocular en contraste (estilo Martín et al., 2020). IR≈1 sugiere equilibrio relativo; valores alejados de 1 merecen consulta profesional.',
-    });
+    const payload = this._balancePayload(true);
+    payload.partial = payload.valid ? false : true;
+    this.onComplete(payload);
   }
 
   mount() {
@@ -245,7 +253,7 @@ export class Module1Balance {
   }
 
   getInteractables() {
-    return moduleInteractables(this.ui, this._resetBtn);
+    return this.ui.children;
   }
 
   onGazeSelect(mesh) {

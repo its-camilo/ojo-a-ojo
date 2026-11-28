@@ -180,76 +180,133 @@ test('Recorrido secuencial — 4 módulos, tarjetas y JSON completos', async ({ 
   expect(exportOk).toBeTruthy();
 });
 
-test('Reiniciar módulo — borra persistencia y vuelve a ronda 1/2', async ({ page }) => {
+test.describe('Balance dicóptico — persistencia', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('registra resultado tras una respuesta por mirada', async ({ page }) => {
+    await startCardboardFlow(page);
+    await page.getByRole('button', { name: 'Abrir módulo' }).first().click();
+    await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
+    await page.evaluate(() => {
+      const overlay = document.getElementById('gyro-overlay');
+      if (overlay) overlay.hidden = true;
+      const vs = window.__OJO_A_OJO__?.viewerSession;
+      if (vs) vs.onGyroOverlayNeeded = () => {};
+    });
+
+    await page.evaluate(() => {
+      const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
+      const btn = mod.getInteractables().find((b) =>
+        String(b.userData?.label ?? '').includes('Domina Izquierda')
+      );
+      mod.onGazeSelect(btn);
+    });
+    await page.waitForTimeout(300);
+
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(() => {
+            const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+            return raw ? JSON.parse(raw).modules?.balance?.trials ?? 0 : 0;
+          }),
+        { timeout: 5000 }
+      )
+      .toBeGreaterThanOrEqual(1);
+
+    await page.evaluate(() => document.getElementById('exit-viewer')?.click());
+    await expect(page.getByRole('heading', { name: /Pruebas 3D/i })).toBeVisible({ timeout: 10000 });
+    await expect
+      .poll(async () => page.getByTestId('module-saved-balance').count(), { timeout: 8000 })
+      .toBeGreaterThan(0);
+
+    const stored = await page.evaluate(() => {
+      const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+      const m = raw ? JSON.parse(raw).modules?.balance : null;
+      return { has: Boolean(m), partial: m?.partial, trials: m?.trials };
+    });
+    expect(stored.has).toBeTruthy();
+    expect(stored.trials).toBeGreaterThanOrEqual(1);
+    expect(stored.partial).toBeTruthy();
+  });
+
+  test('mantiene el guardado al salir a mitad del staircase', async ({ page }) => {
+    await startCardboardFlow(page);
+    await page.getByRole('button', { name: 'Abrir módulo' }).first().click();
+    await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
+    await page.evaluate(() => {
+      const overlay = document.getElementById('gyro-overlay');
+      if (overlay) overlay.hidden = true;
+      const vs = window.__OJO_A_OJO__?.viewerSession;
+      if (vs) vs.onGyroOverlayNeeded = () => {};
+    });
+    await page.evaluate(() => {
+      const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
+      const btn = mod.getInteractables().find((b) =>
+        String(b.userData?.label ?? '').includes('Domina Derecha')
+      );
+      mod.onGazeSelect(btn);
+    });
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(() => {
+            const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+            return Boolean(raw && JSON.parse(raw).modules?.balance);
+          }),
+        { timeout: 5000 }
+      )
+      .toBeTruthy();
+
+    await page.evaluate(() => document.getElementById('exit-viewer')?.click());
+    await expect(page.getByRole('heading', { name: /Pruebas 3D/i })).toBeVisible({ timeout: 10000 });
+    await expect
+      .poll(async () => page.getByTestId('module-saved-balance').count(), { timeout: 8000 })
+      .toBeGreaterThan(0);
+    const ir = await page.evaluate(() => {
+      const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+      return raw ? JSON.parse(raw).modules?.balance?.imbalanceRatio : null;
+    });
+    expect(typeof ir).toBe('number');
+  });
+});
+
+test('Empezar medición de 0 — borra los cuatro módulos en /sesion', async ({ page }) => {
   await startCardboardFlow(page);
-
   await page.evaluate(() => {
-    const session = {
-      modules: {
-        balance: {
-          moduleId: 'balance',
-          imbalanceRatio: 0.62,
-          valid: true,
-          recordedAt: new Date().toISOString(),
+    const now = new Date().toISOString();
+    localStorage.setItem(
+      'ojo-a-ojo-results-v1',
+      JSON.stringify({
+        modules: {
+          balance: { moduleId: 'balance', imbalanceRatio: 0.5, partial: true },
+          'hollow-mask': { stereoPercept: 'convex' },
+          ames: { stereoJudgment: 'equal' },
+          rds: { stereoDepth: 'near' },
         },
-      },
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-    };
-    localStorage.setItem('ojo-a-ojo-results-v1', JSON.stringify(session));
+        startedAt: now,
+        finishedAt: null,
+      })
+    );
   });
+  await page.reload();
+  await expect(page.getByTestId('module-saved-balance')).toBeVisible();
+  await expect(page.getByTestId('module-saved-rds')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Abrir módulo' }).nth(1).click();
-  await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('btn-clear-all').click();
+  await expect(page.getByTestId('module-saved-balance')).toHaveCount(0);
+  await expect(page.getByTestId('module-saved-hollow-mask')).toHaveCount(0);
 
-  await page.evaluate(() => {
-    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
-    const answer = mod.getInteractables().find((b) => String(b.userData?.label ?? '').includes('Convexa'));
-    mod.onGazeSelect(answer);
-  });
-  await page.waitForTimeout(200);
-
-  const afterTrial = await page.evaluate(() => {
+  const empty = await page.evaluate(() => {
     const raw = localStorage.getItem('ojo-a-ojo-results-v1');
     const data = raw ? JSON.parse(raw) : null;
-    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
-    return {
-      hasHollow: Boolean(data?.modules?.['hollow-mask']),
-      hollowPartial: data?.modules?.['hollow-mask']?.partial === true,
-      phase: mod.phase,
-      hasBalance: Boolean(data?.modules?.balance),
-    };
+    return Object.keys(data?.modules ?? {}).length;
   });
-  expect(afterTrial.hasHollow).toBeTruthy();
-  expect(afterTrial.hollowPartial).toBeTruthy();
-  expect(afterTrial.phase).toBe('stereo');
-  expect(afterTrial.hasBalance).toBeTruthy();
+  expect(empty).toBe(0);
 
-  await page.evaluate(() => {
-    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
-    const reset = mod.getInteractables().find((b) => String(b.userData?.label ?? '').includes('Reiniciar'));
-    mod.onGazeSelect(reset);
-  });
-  await page.waitForTimeout(250);
-
-  const afterReset = await page.evaluate(() => {
-    const raw = localStorage.getItem('ojo-a-ojo-results-v1');
-    const data = raw ? JSON.parse(raw) : null;
-    const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
-    const monoBtn = mod.getInteractables().find((b) => String(b.userData?.label ?? '').includes('1/2 Un ojo'));
-    return {
-      hasHollow: Boolean(data?.modules?.['hollow-mask']),
-      hasBalance: Boolean(data?.modules?.balance),
-      phase: mod.phase,
-      monoRoundUi: Boolean(monoBtn),
-      answersEmpty: Object.keys(mod.answers || {}).length === 0,
-    };
-  });
-  expect(afterReset.hasHollow).toBeFalsy();
-  expect(afterReset.hasBalance).toBeTruthy();
-  expect(afterReset.phase).toBe('mono');
-  expect(afterReset.monoRoundUi).toBeTruthy();
-  expect(afterReset.answersEmpty).toBeTruthy();
+  await page.getByRole('button', { name: /Finalizar y ver resumen/i }).click();
+  await expect(page).toHaveURL(/\/?$/);
 });
 
 test('Router SPA — resumen sin sesión redirige a inicio', async ({ page }) => {
@@ -275,9 +332,46 @@ test('Capturas de entrega en artifacts', async ({ page }) => {
   await page.reload();
   await page.screenshot({ path: path.join(ARTIFACTS, 'landing-mobile-landscape.png'), fullPage: true });
 
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'ojo-a-ojo-calibration-v1',
+      JSON.stringify({
+        ppi: 400,
+        ppiManual: true,
+        ipdMm: 63.9,
+        k1: 0.33582564,
+        k2: 0.55348791,
+        lensEyeDistanceMm: 39.3,
+        noniusOffsetPx: 0,
+        gyroEnabled: true,
+      })
+    );
+  });
   await page.getByRole('button', { name: /Comenzar con Cardboard/i }).click();
   await page.screenshot({ path: path.join(ARTIFACTS, 'calibration-landscape.png'), fullPage: true });
   await page.getByRole('button', { name: /Guardar y continuar/i }).click();
+
+  await page.evaluate(() => {
+    const now = new Date().toISOString();
+    localStorage.setItem(
+      'ojo-a-ojo-results-v1',
+      JSON.stringify({
+        modules: {
+          balance: { moduleId: 'balance', imbalanceRatio: 0.92, partial: true, trials: 2 },
+          'hollow-mask': { stereoPercept: 'concave' },
+          ames: { stereoJudgment: 'right' },
+          rds: { stereoDepth: 'near', disparityPx: 6 },
+        },
+        startedAt: now,
+        finishedAt: null,
+      })
+    );
+  });
+  await page.reload();
+  await expect(page.getByTestId('module-saved-balance')).toBeVisible();
+  await page.screenshot({ path: path.join(ARTIFACTS, 'session-hub.png'), fullPage: true });
+  await page.evaluate(() => localStorage.removeItem('ojo-a-ojo-results-v1'));
+  await page.reload();
 
   const sceneNames = [
     ['scene-dicoptic.png', 0],
@@ -289,7 +383,19 @@ test('Capturas de entrega en artifacts', async ({ page }) => {
   for (const [file, index] of sceneNames) {
     await page.getByRole('button', { name: 'Abrir módulo' }).nth(index).click();
     await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
-    await page.waitForTimeout(1500);
+    await page.evaluate(() => {
+      const overlay = document.getElementById('gyro-overlay');
+      if (overlay) overlay.hidden = true;
+      const vs = window.__OJO_A_OJO__?.viewerSession;
+      if (vs) {
+        vs.onGyroOverlayNeeded = () => {};
+        void vs.activateGyro({ assumeGranted: true });
+      }
+      window.dispatchEvent(
+        new DeviceOrientationEvent('deviceorientation', { alpha: 200, beta: 45, gamma: 8 })
+      );
+    });
+    await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(ARTIFACTS, file), fullPage: true });
     await page.evaluate(() => window.__OJO_A_OJO__?.viewerSession?.completeForE2e());
     await expect(page.getByRole('heading', { name: /Pruebas 3D/i })).toBeVisible({ timeout: 15000 });

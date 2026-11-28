@@ -68,6 +68,17 @@ export function clearModuleResult(moduleId) {
   saveSessionResults(appState.session);
 }
 
+/** Borra todos los módulos guardados (memoria + localStorage). */
+export function clearAllModuleResults() {
+  mergeSessionFromPersistence();
+  appState.session = normalizeSessionShape({
+    modules: {},
+    startedAt: null,
+    finishedAt: null,
+  });
+  saveSessionResults(appState.session);
+}
+
 export function finishSession() {
   appState.session.finishedAt = new Date().toISOString();
   saveSessionResults(appState.session);

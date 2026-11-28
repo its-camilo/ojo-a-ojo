@@ -112,6 +112,18 @@ h1 {
   padding: 0.45rem 0.75rem;
 }
 
+.session-reset-bar {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.session-reset-bar .hint {
+  margin-top: 0.35rem;
+  font-size: 0.88rem;
+  opacity: 0.85;
+}
+
 .actions-row {
   display: flex;
   flex-wrap: wrap;

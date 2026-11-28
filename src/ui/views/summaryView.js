@@ -1,4 +1,12 @@
 import { appState, finishSession, mergeSessionFromPersistence } from '../../domain/sessionState.js';
+import {
+  amesJudgment,
+  hasModuleRecord,
+  hollowPercept,
+  isLegacyPartialRound,
+  isModuleComplete,
+  rdsDepth,
+} from '../../domain/moduleResults.js';
 import { clearSessionResults } from '../../services/storage.js';
 
 export const MODULE_LABELS = {
@@ -21,51 +29,21 @@ const MODULE_DISPLAY = {
     index: 2,
     everydayTitle: '¿Ves el hueco real o el cerebro te engaña?',
     about:
-      'Viste la forma de una máscara de cara, primero con un ojo y después con los dos. La pregunta era si la percibías como un relieve saliendo hacia ti o como un hueco hacia adentro.',
+      'Con los dos ojos en el visor miraste una máscara de cara y elegiste si la veías saliendo hacia ti o hueca hacia adentro.',
   },
   ames: {
     index: 3,
     everydayTitle: '¿Tu vista 3D vence la ilusión de tamaño?',
     about:
-      'Dos figuras en un cuarto en forma de trapecio suelen parecer de distinto tamaño aunque no lo sean. Comparaste qué figura te parecía más grande con un ojo y con los dos.',
+      'En un cuarto en trapezoide dos figuras suelen parecer de distinto tamaño. Con ambos ojos indicaste cuál te pareció más grande o si eran iguales.',
   },
   rds: {
     index: 4,
     everydayTitle: '¿Logras ver una figura escondida en 3D?',
     about:
-      'Patrones de puntos aleatorios ocultan una figura que solo aparece cuando ambos ojos combinan la imagen y el cerebro recupera la profundidad.',
+      'Patrones de puntos ocultan una figura que aparece cuando ambos ojos combinan la imagen y el cerebro recupera la profundidad.',
   },
 };
-
-function hasModuleRecord(m, id) {
-  if (!m) return false;
-  switch (id) {
-    case 'balance':
-      return m.imbalanceRatio != null || m.valid != null;
-    case 'hollow-mask':
-      return Boolean(m.monoPercept || m.stereoPercept);
-    case 'ames':
-      return Boolean(m.monoJudgment || m.stereoJudgment);
-    case 'rds':
-      return Boolean(m.monoDepth || m.stereoDepth);
-    default:
-      return false;
-  }
-}
-
-function isStereoComplete(m, id) {
-  if (!m) return false;
-  switch (id) {
-    case 'hollow-mask':
-      return Boolean(m.stereoPercept);
-    case 'ames':
-      return Boolean(m.stereoJudgment);
-    case 'rds':
-      return Boolean(m.stereoDepth);
-    default:
-      return true;
-  }
-}
 
 export function renderSummary(root, { onNavigate }) {
   mergeSessionFromPersistence();
@@ -130,7 +108,8 @@ function buildModuleCard(id, m) {
     </article>`;
   }
 
-  const partial = id !== 'balance' && (Boolean(m.partial) || !isStereoComplete(m, id));
+  const partial =
+    id === 'balance' ? Boolean(m.partial) : isLegacyPartialRound(m, id);
   const badge = moduleBadge(id, m, partial);
   const partialClass = partial ? ' summary-module-card--partial' : '';
   const metrics = formatMetricsHuman(id, m);
@@ -146,7 +125,7 @@ function buildModuleCard(id, m) {
     <div class="summary-card-body">
       <p class="summary-card-section"><strong>¿De qué trataba esta prueba?</strong> ${display.about}</p>
       <p class="summary-card-section"><strong>Lo que respondiste:</strong> ${escapeHtml(answered)}</p>
-      ${partial ? '<p class="summary-partial-note"><em>Incompleta: falta la ronda 2/2 con los dos ojos en el visor.</em></p>' : ''}
+      ${partial ? '<p class="summary-partial-note"><em>Incompleta o de una sesión anterior con dos rondas; repite la prueba en el visor para actualizar.</em></p>' : ''}
       <p class="summary-card-section summary-card-section--meaning"><strong>¿Qué significa esto?</strong> ${escapeHtml(meaning)}</p>
       <details class="summary-tech">
         <summary>Dato técnico</summary>
@@ -158,33 +137,29 @@ function buildModuleCard(id, m) {
 
 function moduleBadge(id, m, partial) {
   if (partial) {
-    return { label: 'Incompleta (falta ronda 2/2)', tone: 'partial' };
+    return { label: 'Incompleta', tone: 'partial' };
   }
   switch (id) {
     case 'balance': {
+      if (m.partial) return { label: 'Ensayo cortado', tone: 'partial' };
       const eye = balanceDominanceEye(m.imbalanceRatio);
       if (eye === 'balanced') return { label: 'Equilibrado', tone: 'ok' };
       if (eye === 'right' || eye === 'left') return { label: 'Posible ojo dominante', tone: 'warn' };
       return { label: 'Registrado', tone: 'neutral' };
     }
     case 'hollow-mask': {
-      if (m.monoPercept === 'convex' && m.stereoPercept === 'concave') {
-        return { label: 'Buena señal 3D', tone: 'ok' };
-      }
-      if (m.stereoPercept === 'convex') return { label: 'Ilusión habitual', tone: 'neutral' };
+      const p = hollowPercept(m);
+      if (p === 'concave') return { label: 'Buena señal 3D', tone: 'ok' };
+      if (p === 'convex') return { label: 'Ilusión habitual', tone: 'neutral' };
       return { label: 'Registrado', tone: 'neutral' };
     }
     case 'ames': {
-      if (m.monoJudgment && m.stereoJudgment && m.monoJudgment !== m.stereoJudgment) {
-        return { label: 'Buena señal 3D', tone: 'ok' };
-      }
-      return { label: 'Ilusión habitual', tone: 'neutral' };
+      return { label: 'Registrado', tone: 'neutral' };
     }
     case 'rds': {
-      if (m.stereoDepth === 'near' || m.stereoDepth === 'far') {
-        return { label: 'Buena señal 3D', tone: 'ok' };
-      }
-      if (m.stereoDepth === 'none') return { label: 'Sin relieve 3D', tone: 'warn' };
+      const d = rdsDepth(m);
+      if (d === 'near' || d === 'far') return { label: 'Buena señal 3D', tone: 'ok' };
+      if (d === 'none') return { label: 'Sin relieve 3D', tone: 'warn' };
       return { label: 'Registrado', tone: 'neutral' };
     }
     default:
@@ -221,43 +196,33 @@ function buildOverallNarrative(mods) {
   let partialCount = 0;
 
   const hm = mods['hollow-mask'];
-  if (hm?.stereoPercept) {
-    if (hm.stereoPercept === 'concave' && hm.monoPercept === 'convex') depthSignals += 1;
-    else if (hm.stereoPercept === 'convex' && hm.monoPercept === 'convex') illusionHolds += 1;
-  } else if (hasModuleRecord(hm, 'hollow-mask')) partialCount += 1;
-
-  const ames = mods.ames;
-  if (ames?.stereoJudgment) {
-    if (ames.monoJudgment && ames.monoJudgment !== ames.stereoJudgment) depthSignals += 1;
-    else illusionHolds += 1;
-  } else if (hasModuleRecord(ames, 'ames')) partialCount += 1;
+  const hmP = hollowPercept(hm);
+  if (hmP === 'concave') depthSignals += 1;
+  else if (hmP === 'convex') illusionHolds += 1;
+  else if (hasModuleRecord(hm, 'hollow-mask')) partialCount += 1;
 
   const rds = mods.rds;
-  if (rds?.stereoDepth) {
-    if (rds.stereoDepth === 'near' || rds.stereoDepth === 'far') depthSignals += 1;
-    else if (rds.stereoDepth === 'none') noDepth += 1;
-  } else if (hasModuleRecord(rds, 'rds')) partialCount += 1;
+  const rd = rdsDepth(rds);
+  if (rd === 'near' || rd === 'far') depthSignals += 1;
+  else if (rd === 'none') noDepth += 1;
+  else if (hasModuleRecord(rds, 'rds')) partialCount += 1;
+
+  if (balance?.partial) partialCount += 1;
 
   if (depthSignals >= 2) {
-    lines.push(
-      'Con los dos ojos activos obtuviste varias pistas de profundidad 3D real — no solo ilusiones de un solo ojo.'
-    );
+    lines.push('Varias pruebas mostraron que tus dos ojos combinaron señales de profundidad 3D.');
   } else if (depthSignals === 1) {
-    lines.push('Al menos una prueba con dos ojos mostró que combinaste ambas vistas para ver profundidad de otra forma.');
-  } else if (illusionHolds >= 2 && noDepth === 0) {
-    lines.push(
-      'Varias pruebas mantuvieron la misma impresión con un ojo y con dos; el cerebro siguió «rellenando» con sus atajos habituales.'
-    );
+    lines.push('Al menos una prueba con ambos ojos dio una pista clara de profundidad binocular.');
+  } else if (illusionHolds >= 1 && noDepth === 0) {
+    lines.push('Algunas ilusiones dominaron: es habitual y no implica por sí solo un problema.');
   }
   if (noDepth >= 1) {
     lines.push(
-      'En la prueba de puntos ocultos no apareció una figura en relieve con ambos ojos; no significa un problema grave, pero conviene repetirla en calma o comentarla con un especialista si persiste.'
+      'En la prueba de puntos no viste relieve claro; puede deberse al cansancio o a esta sesión — repite en calma si persiste.'
     );
   }
   if (partialCount > 0) {
-    lines.push(
-      `Hay ${partialCount} prueba(s) con solo la ronda de un ojo; termina la ronda «dos ojos» para completar el panorama.`
-    );
+    lines.push(`Hay ${partialCount} prueba(s) incompletas o cortadas; completarlas dará un panorama más fiable.`);
   }
 
   if (lines.length === 0) {
@@ -282,6 +247,9 @@ function formatWhatYouAnswered(id, m, partial) {
   switch (id) {
     case 'balance': {
       const ir = m.imbalanceRatio;
+      if (m.partial) {
+        return `Respondiste ${m.trials ?? 1} vez(ces); el ajuste quedó en un rango orientativo (razón ${typeof ir === 'number' ? ir.toFixed(2).replace('.', ',') : '—'}) sin completar toda la escalera.`;
+      }
       if (typeof ir !== 'number' || !Number.isFinite(ir)) {
         return m.interpretation || 'No hay un valor numérico claro en esta sesión.';
       }
@@ -294,42 +262,21 @@ function formatWhatYouAnswered(id, m, partial) {
       return 'Para ver ambos lados igual de claros, tu ojo derecho necesitó más brillo o contraste que el izquierdo.';
     }
     case 'hollow-mask': {
-      const mono = perceptPlain(m.monoPercept);
-      if (partial || !m.stereoPercept) {
-        return `Con un solo ojo describiste la máscara como «${mono}». Aún no hay respuesta guardada con los dos ojos.`;
-      }
-      const stereo = perceptPlain(m.stereoPercept);
-      if (m.monoPercept === 'convex' && m.stereoPercept === 'concave') {
-        return 'Con un ojo la viste saliendo hacia afuera y con dos ojos la viste hueca hacia adentro.';
-      }
-      if (m.stereoPercept === 'convex' && m.monoPercept === 'convex') {
-        return 'Tanto con un ojo como con dos la percibiste saliendo hacia ti (como un relieve).';
-      }
-      return `Con un ojo: «${mono}». Con dos ojos: «${stereo}».`;
+      const p = hollowPercept(m);
+      if (partial || !p) return 'Falta una respuesta completa en esta sesión.';
+      return `Describiste la máscara como «${perceptPlain(p)}».`;
     }
     case 'ames': {
-      const mono = judgePlain(m.monoJudgment);
-      if (partial || !m.stereoJudgment) {
-        return `Con un solo ojo indicaste que ${mono}. Falta la respuesta con los dos ojos.`;
-      }
-      const stereo = judgePlain(m.stereoJudgment);
-      if (m.monoJudgment !== m.stereoJudgment) {
-        return `Con un ojo ${mono}; con dos ojos ${stereo}.`;
-      }
-      return `Con un ojo y con dos ojos ${stereo}.`;
+      const j = amesJudgment(m);
+      if (partial || !j) return 'Falta una respuesta completa en esta sesión.';
+      return `Indicaste que ${judgePlain(j)}.`;
     }
     case 'rds': {
-      if (partial || !m.stereoDepth) {
-        const md = depthPlain(m.monoDepth);
-        return `Con un solo ojo: ${md}. Todavía no hay respuesta registrada con los dos ojos.`;
-      }
-      if (m.stereoDepth === 'near') {
-        return 'Con dos ojos viste la figura saliendo hacia ti.';
-      }
-      if (m.stereoDepth === 'far') {
-        return 'Con dos ojos viste la figura hundida, como si estuviera más lejos.';
-      }
-      return 'Con dos ojos no diste a ver una figura en relieve entre los puntos.';
+      const d = rdsDepth(m);
+      if (partial || !d) return 'Falta una respuesta completa en esta sesión.';
+      if (d === 'near') return 'Viste la figura saliendo hacia ti entre los puntos.';
+      if (d === 'far') return 'Viste la figura hundida, como si estuviera más atrás.';
+      return 'No diste a ver una figura en relieve entre los puntos.';
     }
     default:
       return m.interpretation || '—';
@@ -339,6 +286,9 @@ function formatWhatYouAnswered(id, m, partial) {
 function formatWhatItMeans(id, m, partial) {
   switch (id) {
     case 'balance': {
+      if (m.partial) {
+        return 'El ensayo se cortó antes de alcanzar el criterio habitual de la escalera; el valor guardado es orientativo.';
+      }
       const ir = m.imbalanceRatio;
       if (typeof ir !== 'number' || !Number.isFinite(ir)) {
         return 'Sin un número fiable no podemos orientarte sobre el equilibrio entre ojos en esta corrida.';
@@ -353,35 +303,28 @@ function formatWhatItMeans(id, m, partial) {
       return 'Si el ojo derecho pidió más refuerzo, el izquierdo pudo llevar un poco más la batuta en contraste percibido. Repetir en otro momento ayuda a confirmar si es un patrón estable.';
     }
     case 'hollow-mask': {
-      if (partial) {
-        return 'Sin la ronda de dos ojos no sabemos si tu cerebro corrige la ilusión o se queda con la primera impresión.';
+      if (partial) return 'Repítela con ambos ojos en el visor para actualizar este resultado.';
+      const p = hollowPercept(m);
+      if (p === 'concave') {
+        return 'Ver la cara como hueca suele indicar que la disparidad binocular ayudó a desambiguar la ilusión.';
       }
-      if (m.monoPercept === 'convex' && m.stereoPercept === 'concave') {
-        return 'Muchas personas ven la máscara «inflada» con un ojo; cuando ambos ojos aportan profundidad, a veces aparece el hueco real. Eso es una buena señal de que tu vista binocular ayudó.';
+      if (p === 'convex') {
+        return 'Verla saliente es muy común: la forma engaña al cerebro. No es raro en esta prueba.';
       }
-      if (m.stereoPercept === 'convex') {
-        return 'Verla saliente incluso con dos ojos es muy común: la forma de la máscara engaña al cerebro. No es raro; solo indica que la ilusión ganó en esta prueba.';
-      }
-      return 'Compara si tu sensación cambió al pasar de un ojo a dos; ahí está la pista sobre profundidad combinada.';
+      return m.interpretation || '—';
     }
     case 'ames': {
-      if (partial) {
-        return 'La ilusión del cuarto trapezoidal suele dominar con un ojo; hace falta la ronda binocular para ver si corrige el tamaño.';
-      }
-      if (m.monoJudgment && m.stereoJudgment && m.monoJudgment !== m.stereoJudgment) {
-        return 'El cuarto de Ames engaña el tamaño con un ojo. Si con dos ojos cambias de opinión, tu vista 3D pudo compensar la perspectiva — lo esperable en buena visión binocular.';
-      }
-      return 'Si la respuesta no cambió, la ilusión del tamaño siguió mandando incluso con dos ojos; puede pasar y no implica por sí solo un problema clínico.';
+      if (partial) return 'Repítela en el visor para un juicio actualizado.';
+      return 'El cuarto de Ames engaña el tamaño; tu respuesta indica qué figura pareció dominar con ambos ojos.';
     }
     case 'rds': {
-      if (partial) {
-        return 'La figura escondida casi siempre requiere combinar ambos ojos; completa la segunda ronda para saber si la detectaste.';
+      if (partial) return 'Repítela en el visor para saber si detectas la figura oculta.';
+      const d = rdsDepth(m);
+      if (d === 'near' || d === 'far') {
+        return 'Sacar una figura de puntos repetitivos es la prueba clásica de profundidad con ambos ojos.';
       }
-      if (m.stereoDepth === 'near' || m.stereoDepth === 'far') {
-        return 'Sacar una figura de puntos repetitivos es la prueba clásica de profundidad con ambos ojos. Verla en relieve sugiere que tu cerebro unió bien las dos imágenes a la separación de esta sesión.';
-      }
-      if (m.stereoDepth === 'none') {
-        return 'No ver la figura puede deberse a cansancio, mala fusión momentánea o separación difícil para ti hoy. Si pasa a menudo, un optómetra puede valorar la visión binocular con más detalle.';
+      if (d === 'none') {
+        return 'No ver la figura puede deberse a cansancio o a esta separación; si persiste, conviene valoración profesional.';
       }
       return m.interpretation || '—';
     }
@@ -396,26 +339,17 @@ function formatMetricsHuman(id, m) {
 
   switch (id) {
     case 'balance':
-      return `Razón de balance: ${fmtNum(m.imbalanceRatio)} · ${m.trials ?? '—'} ensayos · ${m.reversals ?? '—'} reversiones`;
+      return `Razón de balance: ${fmtNum(m.imbalanceRatio)} · ${m.trials ?? '—'} ensayos · ${m.reversals ?? '—'} reversiones${m.partial ? ' · parcial' : ''}`;
     case 'hollow-mask':
-      if (!m.stereoPercept) {
-        return `Monocular: ${labelPercept(m.monoPercept)} · Estéreo: pendiente (complete 2/2 Dos ojos)`;
-      }
-      return `Monocular: ${labelPercept(m.monoPercept)} · Estéreo: ${labelPercept(m.stereoPercept)}`;
+      return `Percepción: ${labelPercept(hollowPercept(m))}`;
     case 'ames':
-      if (!m.stereoJudgment) {
-        return `Monocular: ${labelJudge(m.monoJudgment)} · Estéreo: pendiente (complete 2/2 Dos ojos)`;
-      }
-      return `Monocular: ${labelJudge(m.monoJudgment)} · Estéreo: ${labelJudge(m.stereoJudgment)}`;
+      return `Juicio de tamaño: ${labelJudge(amesJudgment(m))}`;
     case 'rds': {
       const arc =
         typeof m.disparityArcsec === 'number' && Number.isFinite(m.disparityArcsec)
           ? Math.round(m.disparityArcsec)
           : '—';
-      if (m.partial || !m.stereoDepth) {
-        return `Disparidad: ${m.disparityPx ?? '—'} px · Mono (1/2): ${labelDepth(m.monoDepth)} · Estéreo (2/2): pendiente`;
-      }
-      return `Disparidad: ${m.disparityPx ?? '—'} px (~${arc}″) · Mono: ${labelDepth(m.monoDepth)} · Estéreo: ${labelDepth(m.stereoDepth)}`;
+      return `Disparidad: ${m.disparityPx ?? '—'} px (~${arc}″) · Relieve: ${labelDepth(rdsDepth(m))}`;
     }
     default:
       return '—';
@@ -473,7 +407,7 @@ function drawCrossPattern(el, mods) {
   const items = MODULE_ORDER.map((id) => {
     const m = mods[id];
     const recorded = hasModuleRecord(m, id);
-    const full = recorded && isStereoComplete(m, id);
+    const full = recorded && isModuleComplete(m, id);
     return {
       id,
       short: MODULE_DISPLAY[id].everydayTitle,
@@ -494,7 +428,7 @@ function drawCrossPattern(el, mods) {
           const note = i.full
             ? 'dato registrado'
             : i.recorded
-              ? 'solo ronda 1/2 — falta Dos ojos'
+              ? 'incompleto'
               : 'pendiente';
           return `<div class="cross-cell ${cls}">
             <span class="cross-cell__title">${i.id === 'balance' ? '1' : i.id === 'hollow-mask' ? '2' : i.id === 'ames' ? '3' : '4'}. ${escapeHtml(i.short)}</span>
