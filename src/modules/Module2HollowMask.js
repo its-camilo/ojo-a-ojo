@@ -112,6 +112,7 @@ export class Module2HollowMask {
       stereoPercept: percept,
       percept,
       partial: false,
+      singleShot: true,
       interpretation,
     });
   }

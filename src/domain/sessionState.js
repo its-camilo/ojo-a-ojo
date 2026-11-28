@@ -1,3 +1,4 @@
+import { normalizeAllModules, normalizeModuleEntry } from './moduleResults.js';
 import {
   loadCalibration,
   loadSessionResults,
@@ -41,17 +42,21 @@ export function mergeSessionFromPersistence() {
   appState.session = normalizeSessionShape({
     ...stored,
     ...appState.session,
-    modules: { ...storedMods, ...memoryMods },
+    modules: normalizeAllModules({ ...storedMods, ...memoryMods }),
   });
   return appState.session;
 }
 
 export function recordModuleResult(moduleId, payload) {
   mergeSessionFromPersistence();
-  appState.session.modules[moduleId] = {
-    ...payload,
-    recordedAt: new Date().toISOString(),
-  };
+  const normalized = normalizeModuleEntry(
+    moduleId,
+    {
+      ...payload,
+      recordedAt: new Date().toISOString(),
+    }
+  );
+  appState.session.modules[moduleId] = normalized;
   if (!appState.session.startedAt) {
     appState.session.startedAt =
       loadSessionResults()?.startedAt ?? new Date().toISOString();

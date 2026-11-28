@@ -136,11 +136,6 @@ export class ViewerSession {
     this._raf = null;
     this._clearGazeHighlight();
     if (this.activeModule) {
-      try {
-        this.activeModule.flushPartialResult?.();
-      } catch (err) {
-        console.warn('[ojo-a-ojo] No se pudo guardar progreso parcial', err);
-      }
       this.activeModule.unmount();
       this.activeModule = null;
     }
