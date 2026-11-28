@@ -162,6 +162,7 @@ export class Module4RDS {
       stereoDepth: depth,
       depth,
       partial: false,
+      singleShot: true,
       interpretation:
         'Tamizaje de estereopsis global gruesa (Julesz, 1960). Si no percibe figura entre los puntos, puede haber limitación binocular momentánea o de esta prueba.',
     });

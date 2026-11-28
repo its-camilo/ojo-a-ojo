@@ -2,21 +2,32 @@ import * as THREE from 'three';
 import balanceVert from '../shaders/dichoptic-balance.vert.glsl?raw';
 import balanceFrag from '../shaders/dichoptic-balance.frag.glsl?raw';
 import { injectColorOps, prepareGlslForThree } from '../rendering/shaderBuild.js';
-import { Staircase1up1down } from '../domain/psychophysics.js';
 import { LAYER_LEFT, LAYER_RIGHT } from '../rendering/StereoRenderer.js';
 import { createButtonRow } from './uiLayout.js';
-import { recordModuleResult } from '../domain/sessionState.js';
 import { installStudioEnvironment, addStudioLights } from '../rendering/pbrEnvironment.js';
 import { disposeObject3D } from '../rendering/sceneDispose.js';
+
+/** IR orientativos para el resumen (compatibles con balanceDominanceEye). */
+const IR_BY_CHOICE = {
+  balanced: 1,
+  left: 1.35,
+  right: 0.65,
+};
+
+const CONTRAST_BY_CHOICE = {
+  balanced: { left: 0.5, right: 0.5 },
+  left: { left: 1, right: 0.5 },
+  right: { left: 0.5, right: 1 },
+};
 
 export class Module1Balance {
   constructor(stereo, onComplete) {
     this.stereo = stereo;
     this.onComplete = onComplete;
     this.group = new THREE.Group();
-    this.staircase = new Staircase1up1down({ start: 0.5, step: 0.05 });
     this.leftContrast = 0.5;
     this.rightContrast = 0.5;
+    this._finished = false;
     this._envHandle = null;
     this._buildEnvironment();
     this._buildScene();
@@ -171,71 +182,45 @@ export class Module1Balance {
 
   _buildUI() {
     this.ui = new THREE.Group();
-    createButtonRow([
-      {
-        label: 'Domina Izquierda\n(veo más claro el ojo izq.)',
-        onSelect: () => this._trial(false),
-      },
-      {
-        label: 'Domina Derecha\n(veo más claro el ojo der.)',
-        onSelect: () => this._trial(true),
-      },
-      {
-        label: 'Equilibrado\n(ambos ojos igual)',
-        onSelect: () => this._trialBalanced(),
-      },
-    ], { preset: 'balance' }).forEach((b) => this.ui.add(b));
+    createButtonRow(
+      [
+        {
+          label: 'Domina Izquierda\n(veo más claro el ojo izq.)',
+          onSelect: () => this._completeChoice('left'),
+        },
+        {
+          label: 'Domina Derecha\n(veo más claro el ojo der.)',
+          onSelect: () => this._completeChoice('right'),
+        },
+        {
+          label: 'Equilibrado\n(ambos ojos igual)',
+          onSelect: () => this._completeChoice('balanced'),
+        },
+      ],
+      { preset: 'balance' }
+    ).forEach((b) => this.ui.add(b));
     this.group.add(this.ui);
   }
 
-  _balancePayload(finished = false) {
-    const est = this.staircase.getEstimate();
-    const complete = finished && est.done;
-    return {
+  _completeChoice(choice) {
+    if (this._finished) return;
+    this._finished = true;
+    const c = CONTRAST_BY_CHOICE[choice];
+    this.leftContrast = c.left;
+    this.rightContrast = c.right;
+    this._syncContrasts();
+    const ir = IR_BY_CHOICE[choice];
+    this.onComplete({
       moduleId: 'balance',
       title: 'Balance dicóptico 3D',
-      imbalanceRatio: est.imbalanceRatio,
-      valid: complete ? est.valid : false,
-      reversals: est.reversals,
-      trials: est.trials,
-      partial: !complete,
-      interpretation:
-        'Indicio exploratorio de desequilibrio interocular en contraste (estilo Martín et al., 2020). IR≈1 sugiere equilibrio relativo; valores alejados de 1 merecen consulta profesional.',
-    };
-  }
-
-  _persistTrialProgress() {
-    if (this.staircase.trialCount < 1) return;
-    recordModuleResult('balance', this._balancePayload(false));
-  }
-
-  flushPartialResult() {
-    if (this.staircase.trialCount < 1 || this.staircase.done) return;
-    this._persistTrialProgress();
-  }
-
-  _trial(reportRight) {
-    const est = this.staircase.record(reportRight);
-    this.leftContrast = est.imbalanceRatio;
-    this.rightContrast = 1.0;
-    this._syncContrasts();
-    this._persistTrialProgress();
-    if (est.done) this._finish();
-  }
-
-  _trialBalanced() {
-    const est = this.staircase.recordBalanced();
-    this.leftContrast = est.imbalanceRatio;
-    this.rightContrast = 1.0;
-    this._syncContrasts();
-    this._persistTrialProgress();
-    if (est.done) this._finish();
-  }
-
-  _finish() {
-    const payload = this._balancePayload(true);
-    payload.partial = payload.valid ? false : true;
-    this.onComplete(payload);
+      balanceChoice: choice,
+      imbalanceRatio: ir,
+      valid: true,
+      partial: false,
+      singleShot: true,
+      trials: 1,
+      reversals: 0,
+    });
   }
 
   mount() {
@@ -261,9 +246,6 @@ export class Module1Balance {
   }
 
   completeForE2e() {
-    this._trial(false);
-    this._trial(true);
-    this._trial(false);
-    this._finish();
+    this._completeChoice('balanced');
   }
 }

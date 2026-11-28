@@ -18,7 +18,11 @@ async function completeSequentialModule(page, moduleId, maxSteps = 48) {
       if (!m) return false;
       switch (id) {
         case 'balance':
-          return m.imbalanceRatio != null || m.valid != null;
+          return (
+            (m.imbalanceRatio != null || m.balanceChoice) &&
+            m.partial !== true &&
+            m.singleShot === true
+          );
         case 'hollow-mask':
           return Boolean(m.stereoPercept);
         case 'ames':
@@ -50,6 +54,49 @@ async function completeSequentialModule(page, moduleId, maxSteps = 48) {
   if (!(await isRecorded())) {
     throw new Error(`El módulo ${moduleId} no registró resultados tras ${maxSteps} pasos`);
   }
+}
+
+const MODULE_IDS = ['balance', 'hollow-mask', 'ames', 'rds'];
+
+async function hideGyroOverlay(page) {
+  await page.evaluate(() => {
+    const overlay = document.getElementById('gyro-overlay');
+    if (overlay) overlay.hidden = true;
+    const vs = window.__OJO_A_OJO__?.viewerSession;
+    if (vs) vs.onGyroOverlayNeeded = () => {};
+  });
+}
+
+async function answerCurrentModuleOnce(page, labelHint = null) {
+  await page.evaluate((hint) => {
+    const mod = window.__OJO_A_OJO__?.viewerSession?.activeModule;
+    if (!mod) return;
+    const buttons = mod.getInteractables?.() ?? [];
+    const pick =
+      (hint &&
+        buttons.find((b) => String(b.userData?.label ?? '').includes(hint))) ||
+      buttons.find((b) => {
+        const label = String(b.userData?.label ?? '');
+        return (
+          label.includes('Equilibrado') ||
+          label.includes('Convexa') ||
+          label.includes('Cóncava') ||
+          label.includes('iguales') ||
+          label.includes('Sobresale') ||
+          label.includes('No veo')
+        );
+      }) ||
+      buttons[0];
+    if (pick) mod.onGazeSelect?.(pick);
+  }, labelHint);
+}
+
+async function openModuleAndAnswerOnce(page, index, labelHint = null) {
+  await page.getByRole('button', { name: 'Abrir módulo' }).nth(index).click();
+  await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
+  await hideGyroOverlay(page);
+  await answerCurrentModuleOnce(page, labelHint);
+  await expect(page.getByRole('heading', { name: /Pruebas 3D/i })).toBeVisible({ timeout: 15000 });
 }
 
 async function startCardboardFlow(page) {
@@ -112,16 +159,17 @@ test('Ojo a Ojo — flujo Cardboard completo sin errores WebGL', async ({ page }
 
   await page.getByRole('button', { name: /Finalizar y ver resumen/i }).click();
   await expect(page).toHaveURL(/\/resumen\/?$/);
-  await expect(page.getByRole('heading', { name: /Resumen de tamizaje/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Tu resumen fácil/i })).toBeVisible();
 
   const summary = page.getByTestId('summary-table');
-  await expect(summary).not.toContainText('No realizado en esta sesión');
+  await expect(summary).not.toContainText('No hiciste esta prueba');
+  await expect(summary).not.toContainText(/incomplet/i);
   await expect(page.getByTestId('summary-card-balance')).toBeVisible();
   await expect(page.getByTestId('summary-card-hollow-mask')).toBeVisible();
   await expect(page.getByTestId('summary-card-ames')).toBeVisible();
   await expect(page.getByTestId('summary-card-rds')).toBeVisible();
-  await expect(page.getByTestId('summary-metrics-balance')).toContainText(/Razón de balance/);
-  await expect(page.getByTestId('summary-metrics-rds')).toContainText(/Disparidad: 6 px/);
+  await expect(page.getByTestId('summary-metrics-balance')).toContainText(/1 respuesta/);
+  await expect(page.getByTestId('summary-metrics-rds')).toContainText(/Relieve:/);
   await expect(page.getByTestId('summary-global')).toContainText(/.+/);
 
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, '07-resumen.png'), fullPage: true });
@@ -154,11 +202,11 @@ test('Recorrido secuencial — 4 módulos, tarjetas y JSON completos', async ({ 
   }
 
   await expect(page).toHaveURL(/\/resumen\/?$/);
-  await expect(page.getByRole('heading', { name: /Resumen de tamizaje/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Tu resumen fácil/i })).toBeVisible();
 
   const summary = page.getByTestId('summary-table');
-  await expect(summary).not.toContainText('No realizado en esta sesión');
-  await expect(summary).not.toContainText('pendiente');
+  await expect(summary).not.toContainText('No hiciste esta prueba');
+  await expect(summary).not.toContainText(/incomplet/i);
   for (const id of moduleOrder) {
     await expect(page.getByTestId(`summary-card-${id}`)).toBeVisible();
     await expect(page.getByTestId(`summary-metrics-${id}`)).toContainText(/.+/);
@@ -180,94 +228,107 @@ test('Recorrido secuencial — 4 módulos, tarjetas y JSON completos', async ({ 
   expect(exportOk).toBeTruthy();
 });
 
-test.describe('Balance dicóptico — persistencia', () => {
+test.describe('Una respuesta por módulo — completo en sesión y resumen', () => {
   test.use({ viewport: { width: 844, height: 390 } });
 
-  test('registra resultado tras una respuesta por mirada', async ({ page }) => {
+  test('los 4 módulos quedan completos tras una sola respuesta', async ({ page }) => {
     await startCardboardFlow(page);
-    await page.getByRole('button', { name: 'Abrir módulo' }).first().click();
-    await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
-    await page.evaluate(() => {
-      const overlay = document.getElementById('gyro-overlay');
-      if (overlay) overlay.hidden = true;
-      const vs = window.__OJO_A_OJO__?.viewerSession;
-      if (vs) vs.onGyroOverlayNeeded = () => {};
+    const hints = ['Equilibrado', 'Cóncava', 'iguales', 'Sobresale'];
+    for (let i = 0; i < 4; i++) {
+      await openModuleAndAnswerOnce(page, i, hints[i]);
+      await expect(page.getByTestId(`module-saved-${MODULE_IDS[i]}`)).toBeVisible();
+    }
+
+    const mods = await page.evaluate(() => {
+      const raw = localStorage.getItem('ojo-a-ojo-results-v1');
+      return raw ? JSON.parse(raw).modules ?? {} : {};
     });
+    for (const id of MODULE_IDS) {
+      expect(mods[id]).toBeTruthy();
+      expect(mods[id].partial).not.toBe(true);
+      expect(mods[id].singleShot).toBe(true);
+    }
 
-    await page.evaluate(() => {
-      const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
-      const btn = mod.getInteractables().find((b) =>
-        String(b.userData?.label ?? '').includes('Domina Izquierda')
-      );
-      mod.onGazeSelect(btn);
-    });
-    await page.waitForTimeout(300);
+    await page.getByRole('button', { name: /Finalizar y ver resumen/i }).click();
+    await expect(page.getByRole('heading', { name: /Tu resumen fácil/i })).toBeVisible();
+    const table = page.getByTestId('summary-table');
+    await expect(table).not.toContainText(/incomplet/i);
+    for (const id of MODULE_IDS) {
+      await expect(page.getByTestId(`summary-module-verdict-${id}`)).toBeVisible();
+    }
+  });
 
-    await expect
-      .poll(
-        async () =>
-          page.evaluate(() => {
-            const raw = localStorage.getItem('ojo-a-ojo-results-v1');
-            return raw ? JSON.parse(raw).modules?.balance?.trials ?? 0 : 0;
-          }),
-        { timeout: 5000 }
-      )
-      .toBeGreaterThanOrEqual(1);
-
-    await page.evaluate(() => document.getElementById('exit-viewer')?.click());
-    await expect(page.getByRole('heading', { name: /Pruebas 3D/i })).toBeVisible({ timeout: 10000 });
-    await expect
-      .poll(async () => page.getByTestId('module-saved-balance').count(), { timeout: 8000 })
-      .toBeGreaterThan(0);
-
+  test('Balance: una respuesta guarda resultado completo (no parcial)', async ({ page }) => {
+    await startCardboardFlow(page);
+    await openModuleAndAnswerOnce(page, 0, 'Domina Izquierda');
     const stored = await page.evaluate(() => {
       const raw = localStorage.getItem('ojo-a-ojo-results-v1');
       const m = raw ? JSON.parse(raw).modules?.balance : null;
-      return { has: Boolean(m), partial: m?.partial, trials: m?.trials };
+      return m;
     });
-    expect(stored.has).toBeTruthy();
-    expect(stored.trials).toBeGreaterThanOrEqual(1);
-    expect(stored.partial).toBeTruthy();
+    expect(stored?.balanceChoice).toBe('left');
+    expect(stored?.partial).toBe(false);
+    expect(stored?.singleShot).toBe(true);
+  });
+});
+
+test.describe('Resumen — conclusiones globales y por módulo', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  async function seedAndOpenSummary(page, modules) {
+    await page.goto('/');
+    const now = new Date().toISOString();
+    await page.evaluate(
+      ({ modules: mods, now: t }) => {
+        localStorage.setItem(
+          'ojo-a-ojo-results-v1',
+          JSON.stringify({ modules: mods, startedAt: t, finishedAt: t })
+        );
+      },
+      { modules, now }
+    );
+    await page.goto('/resumen');
+    await expect(page.getByRole('heading', { name: /Tu resumen fácil/i })).toBeVisible();
+  }
+
+  test('sin señales — global y módulos', async ({ page }) => {
+    await seedAndOpenSummary(page, {
+      balance: {
+        moduleId: 'balance',
+        balanceChoice: 'balanced',
+        imbalanceRatio: 1,
+        partial: false,
+        singleShot: true,
+        trials: 1,
+      },
+      'hollow-mask': { stereoPercept: 'concave', partial: false, singleShot: true },
+      ames: { stereoJudgment: 'equal', partial: false, singleShot: true },
+      rds: { stereoDepth: 'near', partial: false, singleShot: true },
+    });
+    await expect(page.getByTestId('summary-level-label')).toHaveText('Sin señales');
+    await expect(page.getByTestId('summary-module-level-balance')).toHaveText('Sin señales');
+    await expect(page.getByTestId('summary-module-level-rds')).toHaveText('Sin señales');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'summary-no-signs.png'), fullPage: true });
   });
 
-  test('mantiene el guardado al salir a mitad del staircase', async ({ page }) => {
-    await startCardboardFlow(page);
-    await page.getByRole('button', { name: 'Abrir módulo' }).first().click();
-    await expect(page.locator('canvas.viewer-canvas')).toBeVisible({ timeout: 15000 });
-    await page.evaluate(() => {
-      const overlay = document.getElementById('gyro-overlay');
-      if (overlay) overlay.hidden = true;
-      const vs = window.__OJO_A_OJO__?.viewerSession;
-      if (vs) vs.onGyroOverlayNeeded = () => {};
+  test('señales claras — global y módulos', async ({ page }) => {
+    await seedAndOpenSummary(page, {
+      balance: {
+        moduleId: 'balance',
+        balanceChoice: 'left',
+        imbalanceRatio: 1.35,
+        partial: false,
+        singleShot: true,
+        trials: 1,
+      },
+      'hollow-mask': { stereoPercept: 'concave', partial: false, singleShot: true },
+      ames: { stereoJudgment: 'equal', partial: false, singleShot: true },
+      rds: { stereoDepth: 'none', partial: false, singleShot: true },
     });
-    await page.evaluate(() => {
-      const mod = window.__OJO_A_OJO__.viewerSession.activeModule;
-      const btn = mod.getInteractables().find((b) =>
-        String(b.userData?.label ?? '').includes('Domina Derecha')
-      );
-      mod.onGazeSelect(btn);
-    });
-    await expect
-      .poll(
-        async () =>
-          page.evaluate(() => {
-            const raw = localStorage.getItem('ojo-a-ojo-results-v1');
-            return Boolean(raw && JSON.parse(raw).modules?.balance);
-          }),
-        { timeout: 5000 }
-      )
-      .toBeTruthy();
-
-    await page.evaluate(() => document.getElementById('exit-viewer')?.click());
-    await expect(page.getByRole('heading', { name: /Pruebas 3D/i })).toBeVisible({ timeout: 10000 });
-    await expect
-      .poll(async () => page.getByTestId('module-saved-balance').count(), { timeout: 8000 })
-      .toBeGreaterThan(0);
-    const ir = await page.evaluate(() => {
-      const raw = localStorage.getItem('ojo-a-ojo-results-v1');
-      return raw ? JSON.parse(raw).modules?.balance?.imbalanceRatio : null;
-    });
-    expect(typeof ir).toBe('number');
+    await expect(page.getByTestId('summary-level-label')).toHaveText('Señales claras');
+    await expect(page.getByTestId('summary-module-level-balance')).toHaveText('Señales leves');
+    await expect(page.getByTestId('summary-module-level-rds')).toHaveText('Señales claras');
+    await page.screenshot({ path: path.join(ARTIFACTS, 'summary-clear-signs.png'), fullPage: true });
   });
 });
 
@@ -279,7 +340,14 @@ test('Empezar medición de 0 — borra los cuatro módulos en /sesion', async ({
       'ojo-a-ojo-results-v1',
       JSON.stringify({
         modules: {
-          balance: { moduleId: 'balance', imbalanceRatio: 0.5, partial: true },
+          balance: {
+            moduleId: 'balance',
+            balanceChoice: 'right',
+            imbalanceRatio: 0.65,
+            partial: false,
+            singleShot: true,
+            trials: 1,
+          },
           'hollow-mask': { stereoPercept: 'convex' },
           ames: { stereoJudgment: 'equal' },
           rds: { stereoDepth: 'near' },
@@ -357,7 +425,14 @@ test('Capturas de entrega en artifacts', async ({ page }) => {
       'ojo-a-ojo-results-v1',
       JSON.stringify({
         modules: {
-          balance: { moduleId: 'balance', imbalanceRatio: 0.92, partial: true, trials: 2 },
+          balance: {
+            moduleId: 'balance',
+            balanceChoice: 'balanced',
+            imbalanceRatio: 1,
+            partial: false,
+            singleShot: true,
+            trials: 1,
+          },
           'hollow-mask': { stereoPercept: 'concave' },
           ames: { stereoJudgment: 'right' },
           rds: { stereoDepth: 'near', disparityPx: 6 },
@@ -402,6 +477,6 @@ test('Capturas de entrega en artifacts', async ({ page }) => {
   }
 
   await page.getByRole('button', { name: /Finalizar y ver resumen/i }).click();
-  await expect(page.getByRole('heading', { name: /Resumen de tamizaje/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Tu resumen fácil/i })).toBeVisible();
   await page.screenshot({ path: path.join(ARTIFACTS, 'summary.png'), fullPage: true });
 });

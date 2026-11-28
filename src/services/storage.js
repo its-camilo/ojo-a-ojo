@@ -1,3 +1,4 @@
+import { normalizeAllModules } from '../domain/moduleResults.js';
 import { detectScreenPpi } from './screenDetection.js';
 
 const STORAGE_KEY = 'ojo-a-ojo-calibration-v1';
@@ -74,6 +75,8 @@ export function normalizeSessionShape(session) {
   const base = session ?? { modules: {}, startedAt: null, finishedAt: null };
   if (!base.modules || typeof base.modules !== 'object' || Array.isArray(base.modules)) {
     base.modules = {};
+  } else {
+    base.modules = normalizeAllModules(base.modules);
   }
   return base;
 }

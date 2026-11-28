@@ -45,6 +45,7 @@ export class Module3Ames {
       stereoJudgment: choice,
       judgment: choice,
       partial: false,
+      singleShot: true,
       interpretation,
     });
   }
